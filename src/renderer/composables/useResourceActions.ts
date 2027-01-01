@@ -1,8 +1,9 @@
 import { ref, type Component } from 'vue';
-import { AlignLeft, CalendarCheck, Copy, FileDown, LogOut, FileCode, PanelRight, Play, Plug, RotateCw, Scaling, ShieldBan, ShieldCheck, SquareTerminal, Pause, Trash2 } from 'lucide-vue-next';
+import { AlignLeft, CalendarCheck, Copy, FileDown, FolderOpen, LogOut, FileCode, PanelRight, Play, Plug, RotateCw, Scaling, ShieldBan, ShieldCheck, SquareTerminal, Pause, Trash2 } from 'lucide-vue-next';
 import type { Cluster } from '../../shared/ipc';
 import { HELM_RELEASES } from '../../shared/insights';
 import { includes, POD_OWNERS, RESTARTABLE, SCALABLE, type ObjectRef, type ResourceAction } from '../../shared/k8s';
+import { SCALED_JOB, SCALED_OBJECT } from '../../shared/keda';
 import i18n from '../i18n';
 import { cleanError } from '../errors';
 import { guardOf, may } from './useAccess';
@@ -38,6 +39,15 @@ export function openObject(cluster: Cluster, target: ObjectRef, side: boolean = 
 	}
 	activate({ kind: 'object', clusterId: cluster.id, type: target.type, namespace: target.namespace, name: target.name });
 	if (side && activeKey.value) openToSide(activeKey.value);
+}
+/** A part of an object its panel should turn to. */
+export const wantedSection = ref<{ clusterId: string; target: ObjectRef; section: 'files'; container?: string } | null>(null);
+/** `here`: a panel of the pod is open already and only has to turn. */
+export function openFiles(cluster: Cluster, target: ObjectRef, container?: string, here: boolean = false): void {
+	const wanted = { clusterId: cluster.id, target, section: 'files' as const, container };
+	wantedSection.value = wanted;
+	if (!here) openObject(cluster, target);
+	setTimeout(() => wantedSection.value?.target === target && (wantedSection.value = null), 1000);
 }
 export function openResource(cluster: Cluster, type: string): void {
 	activate({ kind: 'resource', clusterId: cluster.id, type });
@@ -78,6 +88,9 @@ export function openShell(cluster: Cluster, target: ObjectRef, container?: strin
 	activate({ kind: 'shell', clusterId: cluster.id, type: 'pods', namespace: target.namespace, name: target.name, container, id: crypto.randomUUID() });
 }
 
+const keyOf = (action: ResourceAction): string => ('on' in action ? `${action.kind}${action.on ? 'On' : 'Off'}` : action.kind);
+const isKeda = (type: string): boolean => type === SCALED_OBJECT || type === SCALED_JOB;
+
 /** Asks where the environment wants it: everything is confirmed there, and deleting means typing the name. */
 async function allowed(cluster: Cluster, target: ObjectRef, action: ResourceAction, detail?: string): Promise<boolean> {
 	const guarded = isProtected(cluster);
@@ -85,7 +98,7 @@ async function allowed(cluster: Cluster, target: ObjectRef, action: ResourceActi
 	// Going back to an earlier version is worth a second look everywhere.
 	if (!deleting && !guarded && action.kind !== 'rollback') return true;
 	const typed = deleting && (guarded || target.type === 'namespaces' || target.type.startsWith('customresourcedefinitions.'));
-	const key = action.kind === 'cordon' || action.kind === 'suspend' ? `${action.kind}${action.on ? 'On' : 'Off'}` : action.kind;
+	const key = keyOf(action);
 	return confirm({
 		title: t(`actions.confirm.${key}.title`, { name: target.name, n: action.kind === 'rollback' ? action.revision : 0 }),
 		message: t(
@@ -95,7 +108,9 @@ async function allowed(cluster: Cluster, target: ObjectRef, action: ResourceActi
 					? 'actions.confirm.delete.crd'
 					: key === 'restart' && target.type === 'pods'
 						? 'actions.confirm.restart.pod'
-						: `actions.confirm.${key}.message`,
+						: action.kind === 'pause' && target.type === SCALED_JOB
+							? `actions.confirm.${key}.jobs`
+							: `actions.confirm.${key}.message`,
 		),
 		detail: [[cluster.name, target.namespace, target.name].filter(Boolean).join(' / '), detail].filter(Boolean).join('\n'),
 		confirmLabel: t(`actions.confirm.${key}.confirm`),
@@ -110,7 +125,7 @@ export async function runAction(cluster: Cluster, target: ObjectRef, action: Res
 	if (!(await allowed(cluster, target, action, detail))) return false;
 	try {
 		const created = await window.api.k8s.action(cluster.id, { ...target }, action);
-		const key = action.kind === 'cordon' || action.kind === 'suspend' ? `${action.kind}${action.on ? 'On' : 'Off'}` : action.kind;
+		const key = keyOf(action);
 		showToast(t(`actions.done.${key}`, { name: created?.name ?? target.name, n: action.kind === 'rollback' ? action.revision : 0 }), 'success');
 		changes.value++;
 		if (created) openObject(cluster, created);
@@ -124,12 +139,13 @@ export async function runAction(cluster: Cluster, target: ObjectRef, action: Res
 const item = (id: string, icon: Component, extra: object = {}): ContextMenuItem => ({ id, label: t(`actions.${id}`), icon, ...extra });
 
 /** What can be done with an object, as menu items. Read-only clusters only get what does not change anything. */
-export function actionItems(cluster: Cluster, target: ObjectRef, state: { cordoned?: boolean; suspended?: boolean } = {}): ContextMenuItem[] {
+export function actionItems(cluster: Cluster, target: ObjectRef, state: { cordoned?: boolean; suspended?: boolean; paused?: boolean } = {}): ContextMenuItem[] {
 	const { type } = target;
 	const writable = !cluster.readOnly;
 	const streams: ContextMenuItem[] = [
 		...(hasPods(type) ? [item('logs', AlignLeft)] : []),
 		...(type === 'pods' && writable ? [item('shell', SquareTerminal)] : []),
+		...(type === 'pods' || type === 'persistentvolumeclaims' ? [item('files', FolderOpen)] : []),
 		...(hasPods(type) && type !== 'jobs.batch' && writable ? [item('forward', Plug)] : []),
 	];
 	const edits: ContextMenuItem[] = writable
@@ -137,6 +153,7 @@ export function actionItems(cluster: Cluster, target: ObjectRef, state: { cordon
 				...(includes(SCALABLE, type) ? [item('scale', Scaling)] : []),
 				...(includes(RESTARTABLE, type) ? [item('restart', RotateCw)] : []),
 				...(type === 'cronjobs.batch' ? [item('trigger', Play), state.suspended ? item('suspendOff', Play) : item('suspendOn', Pause)] : []),
+				...(isKeda(type) ? [state.paused ? item('pauseOff', Play) : item('pauseOn', Pause)] : []),
 				...(type === 'nodes' ? [state.cordoned ? item('cordonOff', ShieldCheck) : item('cordonOn', ShieldBan), item('drain', LogOut)] : []),
 			]
 		: [];
@@ -169,6 +186,8 @@ export async function runItem(cluster: Cluster, target: ObjectRef, id: string | 
 			return openLogs(cluster, target);
 		case 'shell':
 			return openShell(cluster, target);
+		case 'files':
+			return openFiles(cluster, target);
 		case 'forward':
 			return void (forwardDialog.value = { cluster, target });
 		case 'scale':
@@ -189,12 +208,15 @@ export async function runItem(cluster: Cluster, target: ObjectRef, id: string | 
 		case 'suspendOn':
 		case 'suspendOff':
 			return void (await runAction(cluster, target, { kind: 'suspend', on: id === 'suspendOn' }));
+		case 'pauseOn':
+		case 'pauseOff':
+			return void (await runAction(cluster, target, { kind: 'pause', on: id === 'pauseOn' }));
 	}
 }
 
 // ---- several at once ----
 
-export type BulkAction = 'logs' | 'exportYaml' | 'restart' | 'scale' | 'drain' | 'trigger' | 'copyNames' | 'suspendOn' | 'suspendOff' | 'cordonOn' | 'cordonOff' | 'delete';
+export type BulkAction = 'logs' | 'exportYaml' | 'restart' | 'scale' | 'drain' | 'trigger' | 'copyNames' | 'suspendOn' | 'suspendOff' | 'pauseOn' | 'pauseOff' | 'cordonOn' | 'cordonOff' | 'delete';
 /** Those that change nothing, so read-only clusters have them too. */
 export const HARMLESS: readonly BulkAction[] = ['logs', 'copyNames', 'exportYaml'];
 /** What can be done with many objects of a type in one go. */
@@ -208,6 +230,12 @@ export function bulkActions(type: string, deletable: boolean): { id: BulkAction;
 					{ id: 'trigger' as const, icon: Play },
 					{ id: 'suspendOn' as const, icon: Pause },
 					{ id: 'suspendOff' as const, icon: CalendarCheck },
+				]
+			: []),
+		...(isKeda(type)
+			? [
+					{ id: 'pauseOn' as const, icon: Pause },
+					{ id: 'pauseOff' as const, icon: Play },
 				]
 			: []),
 		...(type === 'nodes'
@@ -226,7 +254,7 @@ export function bulkActions(type: string, deletable: boolean): { id: BulkAction;
 const AT_ONCE = 5;
 const LISTED = 8;
 /** Asks once, then works through them. Returns those it worked for, or null when it was not confirmed. */
-export async function runBulk(cluster: Cluster, targets: ObjectRef[], id: BulkAction): Promise<ObjectRef[] | null> {
+export async function runBulk(cluster: Cluster, targets: ObjectRef[], id: BulkAction, warning?: string): Promise<ObjectRef[] | null> {
 	const n = targets.length;
 	if (id === 'copyNames') {
 		await copyToClipboard(targets.map(x => x.name).join('\n'));
@@ -256,10 +284,12 @@ export async function runBulk(cluster: Cluster, targets: ObjectRef[], id: BulkAc
 				? 'actions.confirm.delete.crd'
 				: id === 'restart' && type === 'pods'
 					? 'actions.bulk.restartPods'
-					: `actions.bulk.${id}.message`;
+					: (id === 'pauseOn' || id === 'pauseOff') && type === SCALED_JOB
+						? `actions.bulk.${id}.jobs`
+						: `actions.bulk.${id}.message`;
 	const ok = await confirm({
 		title: i18n.global.t(`actions.bulk.${id}.title`, { n }, n),
-		message: t(message),
+		message: warning ?? t(message),
 		detail: [cluster.name, '', ...names, ...(n > LISTED ? [t('actions.bulk.more', { n: n - LISTED })] : [])].join('\n'),
 		confirmLabel: t(`actions.confirm.${id}.confirm`),
 		cancelLabel: t('common.cancel'),
@@ -267,7 +297,14 @@ export async function runBulk(cluster: Cluster, targets: ObjectRef[], id: BulkAc
 		...(typed ? { typeToConfirm: cluster.name, typeLabel: t('actions.confirm.type', { name: cluster.name }) } : {}),
 	});
 	if (!ok) return null;
-	const action: ResourceAction = id === 'cordonOn' || id === 'cordonOff' ? { kind: 'cordon', on: id === 'cordonOn' } : id === 'suspendOn' || id === 'suspendOff' ? { kind: 'suspend', on: id === 'suspendOn' } : { kind: id };
+	const action: ResourceAction =
+		id === 'cordonOn' || id === 'cordonOff'
+			? { kind: 'cordon', on: id === 'cordonOn' }
+			: id === 'suspendOn' || id === 'suspendOff'
+				? { kind: 'suspend', on: id === 'suspendOn' }
+				: id === 'pauseOn' || id === 'pauseOff'
+					? { kind: 'pause', on: id === 'pauseOn' }
+					: { kind: id };
 	return runMany(cluster, targets, action, id);
 }
 

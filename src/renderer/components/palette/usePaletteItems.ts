@@ -1,13 +1,15 @@
 import { computed, markRaw, type Component, type ComputedRef } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { FileUp, Import, Search, Logs, Moon, Plug, Plus, Settings, Sparkle, Sun, Unplug } from 'lucide-vue-next';
+import { BadgeCheck, Cable, FileUp, Import, Search, Logs, Moon, Plug, Plus, Settings, Sparkle, Sun, Unplug } from 'lucide-vue-next';
 import type { Cluster } from '../../../shared/ipc';
 import { useClusters } from '../../composables/useClusters';
+import { useForwardProfiles } from '../../composables/useForwardProfiles';
 import { useCopilot } from '../../composables/useCopilot';
 import { useLogs } from '../../composables/useLogs';
 import { openResource } from '../../composables/useResourceActions';
 import { useTabs } from '../../composables/useTabs';
 import { isDark, setTheme } from '../../composables/useTheme';
+import { currentViewId, savedViews } from '../../composables/useViews';
 import { useView, type SettingsSection } from '../../composables/useView';
 import { groupTypes, iconOf, labelOf } from '../../resourceInfo';
 import { shortcut } from '../../keys';
@@ -42,9 +44,10 @@ export function usePaletteItems(): Record<PaletteGroup, ComputedRef<PaletteItem[
 	const { t } = useI18n();
 	const { clusters, sessions, statusOf, connect, disconnect, connectIfNeeded, selectCluster, selectedClusterId, setExpanded, categoryById } = useClusters();
 	const { openToSide, activeKey } = useTabs();
-	const { openSettings, openClusterDialog, openImportDialog, openApplyDialog, openSearch } = useView();
+	const { openSettings, openClusterDialog, openImportDialog, openApplyDialog, openSearch, view } = useView();
 	const { openLogs } = useLogs();
 	const copilot = useCopilot();
+	const forwardProfiles = useForwardProfiles();
 
 	const item = (x: Omit<PaletteItem, 'hay' | 'context'> & { keywords?: string }): PaletteItem => markRaw({ ...x, hay: haystack(x.label), context: x.detail || x.keywords ? haystack([x.detail, x.keywords].filter(Boolean).join(' ')) : null });
 
@@ -106,7 +109,29 @@ export function usePaletteItems(): Record<PaletteGroup, ComputedRef<PaletteItem[
 					...(live && !c.readOnly ? [item({ id: `a:apply:${c.id}`, group: 'actions', label: t('palette.actions.apply', { name: c.name }), icon: FileUp, run: () => openApplyDialog(c.id) })] : []),
 				];
 			}),
+			...forwardProfiles.profiles.value.flatMap(p => {
+				const running = forwardProfiles.runningOf(p);
+				const detail = forwardProfiles.clusterNamesOf(p);
+				return [
+					...(running < p.forwards.length ? [item({ id: `a:forwards-start:${p.id}`, group: 'actions', label: t('forwardProfiles.paletteStart', { name: p.name }), detail, icon: Cable, run: () => forwardProfiles.start(p) })] : []),
+					...(running ? [item({ id: `a:forwards-stop:${p.id}`, group: 'actions', label: t('forwardProfiles.paletteStop', { name: p.name }), detail, icon: Cable, run: () => forwardProfiles.stop(p) })] : []),
+				];
+			}),
 			item({ id: 'a:search', group: 'actions', label: t('search.inAll'), detail: shortcut('Shift-Mod-f'), icon: Search, run: () => openSearch() }),
+			item({ id: 'a:certificates', group: 'actions', label: t('certificates.title'), detail: t('views.title'), keywords: 'tls ssl', icon: BadgeCheck, run: () => void (view.value = 'certificates') }),
+			...savedViews.value.map(v =>
+				item({
+					id: `a:view:${v.id}`,
+					group: 'actions',
+					label: v.name,
+					detail: t('views.title'),
+					icon: iconOf(v.type),
+					run: () => {
+						currentViewId.value = v.id;
+						view.value = 'saved';
+					},
+				}),
+			),
 			item({ id: 'a:import', group: 'actions', label: t('explorer.importClusters'), icon: Import, run: () => openImportDialog() }),
 			item({ id: 'a:new', group: 'actions', label: t('explorer.newCluster'), icon: Plus, run: () => openClusterDialog() }),
 			item({ id: 'a:copilot', group: 'actions', label: t(copilot.open.value ? 'palette.actions.closeCopilot' : 'palette.actions.openCopilot'), keywords: 'ai ki', icon: Sparkle, run: () => copilot.toggle() }),

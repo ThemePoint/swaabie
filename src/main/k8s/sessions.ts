@@ -34,6 +34,10 @@ export function sessionOf(id: string): KubeSession {
 	return session;
 }
 
+export const isConnected = (id: string): boolean => sessions.has(id);
+/** False once a session was closed, also when the cluster was connected again since. */
+export const isCurrent = (session: KubeSession): boolean => [...sessions.values()].includes(session);
+
 /** The session, for something that changes the cluster. Read-only clusters refuse here, whatever the window asks. */
 export function writableSession(id: string): KubeSession {
 	if (clusterOf(id).readOnly) throw new Error('This cluster is set to read-only in Swaabie');

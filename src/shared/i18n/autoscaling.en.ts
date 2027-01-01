@@ -1,0 +1,36 @@
+/** Horizontal and vertical autoscalers. */
+export const autoscalingEn = {
+	autoscaling: {
+		and: ' and ',
+		collision: 'HPA and VPA both react to {resources} here and work against each other. Point the HPA at something else, or set the VPA to Off so that it only recommends.',
+		advice: 'Recommendation',
+		advised: 'Recommended',
+		verdict: 'Assessment',
+		range: 'Fine from {from} to {to}',
+		noAdvice: 'No recommendation yet. The VPA has to measure for a while first.',
+		mode: {
+			Off: 'only recommends',
+			Initial: 'applied to new pods',
+			Recreate: 'restarts pods to apply it',
+			Auto: 'restarts pods to apply it',
+			InPlaceOrRecreate: 'applied to running pods, with a restart if needed',
+			InPlace: 'applied to running pods',
+		},
+		scaledBy: 'Scaled by',
+		keda: { title: 'Triggers', active: 'active', idle: 'idle', failing: 'unreadable', failingHint: 'Could not be read {n} times in a row', paused: 'paused' },
+		verdicts: { none: 'no request', low: 'too low', high: 'more than needed', fits: 'fits' },
+		triggers: {
+			title: 'What set off the scaling',
+			none: 'No autoscaler has acted in the last hour. Kubernetes does not keep older reasons.',
+			above: 'HPA to {size} pods: {metric} above its target',
+			below: 'HPA to {size} pods: all metrics below their target',
+			min: 'HPA to {size} pods: there were fewer than the minimum',
+			max: 'HPA to {size} pods: there were more than the maximum',
+			evicted: 'VPA restarted {pod} with a new size',
+			resized: 'VPA resized {pod} while it was running',
+			started: 'KEDA started the pods, from {from} to {size}',
+			startedBy: 'KEDA started the pods, from {from} to {size}: {metric}',
+			stopped: 'KEDA stopped the pods, from {from} to {size}: no trigger asks for any',
+		},
+	},
+};

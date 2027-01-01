@@ -7,6 +7,7 @@ import { resetExplorer } from './useExplorer';
 import { forgetAccess } from './useAccess';
 import { resetFindings } from './useFindings';
 import { resetSearch } from './useSearch';
+import { resetViews } from './useViews';
 import { showToast } from './useToast';
 import { useTabs } from './useTabs';
 import { useView } from './useView';
@@ -205,6 +206,7 @@ function reset(): void {
 	resetEnvironments();
 	resetFindings();
 	resetSearch();
+	resetViews();
 	forgetAccess();
 	resetExplorer();
 	useView().closeDialogs();

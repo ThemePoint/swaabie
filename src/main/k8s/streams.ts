@@ -8,7 +8,7 @@ import { connectionLog } from '../logger';
 import { pooled } from '../clusters/cloudTools';
 import { explain } from './http';
 import { pathOfRef, podsOf } from './resources';
-import { sessionOf, writableSession, type KubeSession } from './sessions';
+import { isCurrent, sessionOf, writableSession, type KubeSession } from './sessions';
 
 /** Logs, shells and port forwards: what stays open. Each closes with its session, its tab, or its window. */
 
@@ -192,17 +192,31 @@ export const onForwardsChanged = (listener: (list: PortForwardInfo[]) => void): 
 };
 export const listForwards = (): PortForwardInfo[] => [...forwards.values()].map(f => ({ ...f.info }));
 
-/** The pod and its port behind a target right now. A service's port is mapped to the pod's (by number or name). */
-async function resolveTarget(session: KubeSession, ref: ObjectRef, port: number): Promise<{ pod: string; port: number }> {
-	const pods = await podsOf(session, ref);
-	const pod = pods.find(ready) ?? (ref.type === 'pods' ? pods[0] : undefined);
-	if (!pod) throw new Error(`No ready pod behind ${ref.name}`);
-	if (ref.type !== 'services') return { pod: pod.metadata.name, port };
+/** How often a forward looks whether its pod is still there. */
+const WATCH_MS = 8000;
+const WATCH_WAITING_MS = 2000;
+/** A connection made while pods are being replaced is held this long. */
+const HOLD_MS = 15_000;
+class NoReadyPod extends Error {}
+
+interface Target {
+	pod: string;
+	port: number;
+	/** All pods there are, ready or not. */
+	pods: string[];
+}
+/** The pod and its port behind a target right now: the current one as long as it is ready. A service's port is mapped to the pod's (by number or name). */
+async function resolveTarget(session: KubeSession, ref: ObjectRef, port: number, current?: string): Promise<Target> {
+	const found = await podsOf(session, ref);
+	const pods = found.map(p => p.metadata.name);
+	const pod = found.find(p => p.metadata.name === current && ready(p)) ?? found.find(ready) ?? (ref.type === 'pods' ? found[0] : undefined);
+	if (!pod) throw new NoReadyPod(`No ready pod behind ${ref.name}`);
+	if (ref.type !== 'services') return { pod: pod.metadata.name, port, pods };
 	const service = await session.http.json<KubeObject>(pathOfRef(session, ref));
 	const entry = service.spec?.ports?.find((p: { port: number }) => p.port === port);
 	const target: unknown = entry?.targetPort ?? port;
-	if (typeof target === 'number') return { pod: pod.metadata.name, port: target };
-	for (const c of pod.spec?.containers ?? []) for (const p of c.ports ?? []) if (p.name === target) return { pod: pod.metadata.name, port: p.containerPort };
+	if (typeof target === 'number') return { pod: pod.metadata.name, port: target, pods };
+	for (const c of pod.spec?.containers ?? []) for (const p of c.ports ?? []) if (p.name === target) return { pod: pod.metadata.name, port: p.containerPort, pods };
 	throw new Error(`The pod has no port named ${String(target)}`);
 }
 
@@ -213,24 +227,68 @@ export async function startForward(clusterId: string, request: ForwardRequest): 
 	const { ref, port, localPort } = request;
 	if (!validPort(port, 1) || !validPort(localPort, 0)) throw new Error('Ports go from 1 to 65535');
 	const first = await resolveTarget(session, ref, port);
-	const info: PortForwardInfo = { id: randomUUID(), clusterId, ref, port, localPort, pod: first.pod };
+	const info: PortForwardInfo = { id: randomUUID(), clusterId, ref, port, localPort, pod: first.pod, state: 'ready' };
 	const client = new PortForward(session.config);
-	const sockets = new Set<net.Socket>();
+	/** Open connections and the pod each one goes to; empty until that is known. */
+	const sockets = new Map<net.Socket, string>();
+	let closed = false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	/** Takes over what was found out; tells the window only what is new. */
+	const settle = (state: PortForwardInfo['state'], pod: string, error?: string): void => {
+		if (closed || (info.state === state && info.pod === pod && info.error === error)) return;
+		if (info.pod !== pod) connectionLog(clusterId).info(`Forward 127.0.0.1:${info.localPort} continues with pod ${pod}`);
+		info.state = state;
+		info.pod = pod;
+		if (error) info.error = error;
+		else delete info.error;
+		announce();
+	};
+	/** Looks where the forward leads now, and moves on when its pod is gone. */
+	const look = async (): Promise<Target> => {
+		try {
+			const target = await resolveTarget(session, ref, port, info.pod);
+			// A connection to a pod that no longer exists would hang until the client gives up.
+			for (const [socket, pod] of sockets) if (pod && !target.pods.includes(pod)) socket.destroy();
+			settle('ready', target.pod, info.state === 'waiting' || info.pod !== target.pod ? undefined : info.error);
+			return target;
+		} catch (err) {
+			const gone = ref.type === 'pods' && (err as { status?: number }).status === 404;
+			settle('waiting', info.pod, err instanceof NoReadyPod ? undefined : gone ? `The pod ${ref.name} is gone` : explain(err, session.server));
+			throw err;
+		}
+	};
+	const watch = (): void => {
+		clearTimeout(timer);
+		if (!closed) timer = setTimeout(() => void look().then(watch, watch), info.state === 'waiting' ? WATCH_WAITING_MS : WATCH_MS);
+	};
+	const lookPatiently = async (socket: net.Socket): Promise<Target> => {
+		const end = Date.now() + HOLD_MS;
+		for (;;) {
+			try {
+				return await look();
+			} catch (err) {
+				if (!(err instanceof NoReadyPod) || Date.now() > end || socket.destroyed || closed) throw err;
+				await new Promise(resolve => setTimeout(resolve, 1000));
+			}
+		}
+	};
 
 	const server = net.createServer(socket => {
-		sockets.add(socket);
+		sockets.set(socket, '');
 		// Held until the tunnel stands; what the client sends first must not get lost.
 		socket.pause();
 		socket.on('error', () => socket.destroy());
 		void (async () => {
 			// Resolved per connection, so the forward survives pods being replaced.
-			const target = await resolveTarget(session, ref, port);
+			const target = await lookPatiently(socket);
+			if (socket.destroyed) return;
+			sockets.set(socket, target.pod);
 			const failure = new Writable({
 				write(chunk: Buffer, _encoding: BufferEncoding, done: () => void): void {
 					const text = chunk.toString('utf8').trim();
 					if (text) {
-						info.error = text;
-						announce();
+						settle(info.state, info.pod, text);
 						socket.destroy();
 					}
 					done();
@@ -239,17 +297,16 @@ export async function startForward(clusterId: string, request: ForwardRequest): 
 			const input = new PassThrough();
 			const ws = (await client.portForward(encodeURIComponent(info.ref.namespace ?? ''), encodeURIComponent(target.pod), [target.port], socket, failure, input)) as unknown as { close: () => void; onclose: (() => void) | null };
 			if (socket.destroyed) return ws.close();
-			ws.onclose = () => socket.end();
+			ws.onclose = () => {
+				// Ended from the other side: perhaps the pod is going away.
+				if (!closed && !socket.destroyed) void look().then(watch, watch);
+				socket.end();
+			};
 			socket.on('close', () => ws.close());
 			socket.pipe(input, { end: false });
-			if (info.pod !== target.pod || info.error) {
-				info.pod = target.pod;
-				delete info.error;
-				announce();
-			}
+			settle('ready', target.pod);
 		})().catch(err => {
-			info.error = explain((err as { error?: unknown }).error ?? err, session.server);
-			announce();
+			if (!(err instanceof NoReadyPod)) settle(info.state, info.pod, explain((err as { error?: unknown }).error ?? err, session.server));
 			socket.destroy();
 		});
 		socket.on('close', () => sockets.delete(socket));
@@ -263,16 +320,25 @@ export async function startForward(clusterId: string, request: ForwardRequest): 
 	});
 	info.localPort = (server.address() as net.AddressInfo).port;
 	const close = (): void => {
+		if (closed) return;
+		closed = true;
+		clearTimeout(timer);
 		forwards.delete(info.id);
 		session.closers.delete(close);
 		server.close();
-		for (const socket of sockets) socket.destroy();
+		for (const socket of sockets.keys()) socket.destroy();
 		announce();
 	};
 	forwards.set(info.id, { info, close });
 	session.closers.add(close);
+	// Disconnected, or the vault locked, while it was being set up.
+	if (!isCurrent(session)) {
+		close();
+		throw new Error('The cluster was disconnected');
+	}
 	connectionLog(clusterId).info(`Forwarding 127.0.0.1:${info.localPort} to ${ref.type}/${ref.name}:${port}`);
 	announce();
+	watch();
 	return { ...info };
 }
 export const stopForward = (id: string): void => forwards.get(id)?.close();

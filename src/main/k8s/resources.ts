@@ -22,11 +22,15 @@ import {
 	type TableRow,
 	type Usage,
 } from '../../shared/k8s';
+import { HPA, targetsOf, VPA } from '../../shared/autoscaling';
+import { PAUSED, PAUSED_REPLICAS, SCALED_JOB, SCALED_OBJECT } from '../../shared/keda';
 import { managerOf, type Manager } from '../../shared/managers';
 import { nodeInfo } from '../../shared/providers';
 import { pooled } from '../clusters/cloudTools';
 import { connectionLog } from '../logger';
 import { explain } from './http';
+import { readAll } from './overview';
+import { addVerticalColumns } from './autoscaling';
 import { rollbackPatch } from './revisions';
 import { sessionOf, typeOf, writableSession, type KubeSession } from './sessions';
 import { volumeFills } from './stats';
@@ -90,6 +94,8 @@ export async function list(id: string, request: ListRequest): Promise<ResourceTa
 	const type = typeOf(session, request.type);
 	const usage = request.type === 'pods' || request.type === 'nodes' ? usageOf(session, request.type, request.namespace) : Promise.resolve(null);
 	const fills = request.type === 'persistentvolumeclaims' || request.type === 'persistentvolumes' ? soon(volumeFills(session)) : null;
+	// The printed column leaves out which metric it is, and cuts off after two.
+	const scalers = request.type === HPA || request.type === VPA ? soon(readAll(session, pathOf(type, request.namespace))) : null;
 	let columns: TableColumn[] = [];
 	const rows: TableRow[] = [];
 	const labels: (Record<string, string> | undefined)[] = [];
@@ -125,6 +131,10 @@ export async function list(id: string, request: ListRequest): Promise<ResourceTa
 		const claim = columns.findIndex(c => c.name === 'Claim');
 		for (const row of rows) row.fill = byClaim.get(request.type === 'persistentvolumes' ? String(row.cells[claim]) : `${row.namespace}/${row.name}`);
 	}
+	const autoscalers = (await scalers) ?? [];
+	if (request.type === VPA) addVerticalColumns(columns, rows, autoscalers);
+	const scaled = new Map(autoscalers.map(h => [h.metadata.uid as string, targetsOf(h)]));
+	for (const row of rows) if (scaled.get(row.uid)?.length) row.targets = scaled.get(row.uid);
 	return { columns, rows, truncated: !!next, hasUsage: !!used, hasFill: !!filled };
 }
 
@@ -369,6 +379,10 @@ export async function action(id: string, ref: ObjectRef, request: ResourceAction
 		case 'suspend':
 			if (ref.type !== 'cronjobs.batch') refuse();
 			await patch({ spec: { suspend: request.on } });
+			break;
+		case 'pause':
+			if (ref.type !== SCALED_OBJECT && ref.type !== SCALED_JOB) refuse();
+			await patch({ metadata: { annotations: request.on ? { [PAUSED]: 'true' } : { [PAUSED]: null, [PAUSED_REPLICAS]: null } } });
 			break;
 		case 'trigger': {
 			if (ref.type !== 'cronjobs.batch') refuse();

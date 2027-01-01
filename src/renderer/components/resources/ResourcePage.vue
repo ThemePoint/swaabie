@@ -1,14 +1,16 @@
 <script setup lang="ts">
 	import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { ArrowDown, ArrowUp, Columns3, Copy, FileUp, Lock, RefreshCw, Search, X } from 'lucide-vue-next';
+	import { ArrowDown, ArrowUp, BookmarkPlus, Columns3, Copy, FileUp, Lock, RefreshCw, Search, X } from 'lucide-vue-next';
 	import type { Cluster } from '../../../shared/ipc';
 	import { HELM_RELEASES } from '../../../shared/insights';
+	import { shareOf } from '../../../shared/autoscaling';
 	import { NO_POOL, NODE_POOLS, parseQuantity, type Cell, type ObjectRef, type ResourceTable, type TableRow } from '../../../shared/k8s';
 	import BrandMark from '../ui/BrandMark.vue';
 	import UiCheckbox from '../ui/UiCheckbox.vue';
 	import NamespaceSelect from './NamespaceSelect.vue';
 	import FillBar from './FillBar.vue';
+	import ScaleTargets from './ScaleTargets.vue';
 	import HelmPanel from './HelmPanel.vue';
 	import NodePoolPanel from './NodePoolPanel.vue';
 	import ObjectPanel from './ObjectPanel.vue';
@@ -21,6 +23,7 @@
 	import { useSidePanel } from '../../composables/useSidePanel';
 	import { actionItems, bulkActions, changes, HARMLESS, openObject, runBulk, runItem, wantedRow, type BulkAction } from '../../composables/useResourceActions';
 	import { mayDiscard } from '../../composables/useUnsaved';
+	import { viewDialog } from '../../composables/useViews';
 	import { useView } from '../../composables/useView';
 	import { now } from '../../composables/useNow';
 	import { cleanError } from '../../errors';
@@ -96,6 +99,7 @@
 	const NUMBER = /^(integer|number)$/;
 	/** Short columns stay narrow, so names and hosts get the room. */
 	const NARROW = new Set(['Ready', 'Restarts', 'Up-to-date', 'Available', 'Desired', 'Current', 'Completions', 'Duration', 'Data', 'Suspend', 'Active', 'Type', 'Status', 'Keys', 'Secrets', 'Count']);
+	const SMALL = new Set(['Ready', 'MinPods', 'MaxPods', 'Replicas']);
 	const NODE_WIDTHS: Record<string, string> = { Roles: 'w-28', Version: 'w-44', Pool: 'w-32', Machine: 'w-40', Zone: 'w-32' };
 	const columns = computed<Column[]>(() => {
 		const source = table.value;
@@ -108,8 +112,18 @@
 				label: c.name,
 				title: c.description?.split('\n')[0].slice(0, 200),
 				numeric: NUMBER.test(c.type),
-				width: (props.type === 'nodes' || isPools.value) && NODE_WIDTHS[c.name] ? NODE_WIDTHS[c.name] : c.name === 'Ready' ? 'w-20' : NUMBER.test(c.type) || NARROW.has(c.name) ? 'w-28' : '',
-				value: row => row.cells[i],
+				width:
+					c.name === 'Targets' && source.rows.some(row => row.targets)
+						? 'w-96'
+						: (props.type === 'nodes' || isPools.value) && NODE_WIDTHS[c.name]
+							? NODE_WIDTHS[c.name]
+							: SMALL.has(c.name)
+								? 'w-20'
+								: NUMBER.test(c.type) || NARROW.has(c.name)
+									? 'w-28'
+									: '',
+				// By how close it is to scaling up.
+				value: row => (c.name === 'Targets' && row.targets ? Math.max(...row.targets.map(x => shareOf(x) ?? -1)) : row.cells[i]),
 			}));
 		const usage: Column[] = source.hasUsage
 			? [
@@ -286,7 +300,7 @@
 		}
 		const target = refOf(row);
 		const cell = (name: string): string => String(row.cells[table.value?.columns.findIndex(c => c.name === name) ?? -1] ?? '');
-		const state = { cordoned: cell('Status').includes('SchedulingDisabled'), suspended: /true/i.test(cell('Suspend')) };
+		const state = { cordoned: cell('Status').includes('SchedulingDisabled'), suspended: /true/i.test(cell('Suspend')), paused: cell('Paused') === 'True' };
 		await accessSoon(props.cluster.id, [target]);
 		await runItem(props.cluster, target, await showContextMenu(event, actionItems(props.cluster, target, state)));
 	}
@@ -363,6 +377,14 @@
 					/>
 				</label>
 				<button v-if="hasWide" type="button" class="icon-button" :class="{ 'bg-zinc-100 text-zinc-900': wide }" :aria-pressed="wide" :title="t('resources.moreColumns')" @click="wide = !wide"><Columns3 class="size-3.5" /></button>
+				<button
+					v-if="!madeUp && props.type !== 'events'"
+					type="button"
+					class="icon-button"
+					:title="t('views.save')"
+					@click="viewDialog = { view: { name: '', type: props.type, scope: { kind: 'clusters', ids: [cluster.id] }, ...(namespace ? { namespace } : {}), filter: search, problems: false } }"
+					><BookmarkPlus class="size-3.5"
+				/></button>
 				<button type="button" class="icon-button" :title="`${t('common.refresh')} · ${t('resources.auto')}`" :disabled="!connected" @click="reload()"><RefreshCw class="size-3.5" :class="{ 'animate-spin': loading }" /></button>
 				<button v-if="!cluster.readOnly && !pickedRows.length" type="button" class="action" :disabled="!connected" @click="openApplyDialog(cluster.id)">
 					<FileUp class="size-3.5" /><span class="hidden @3xl:inline">{{ t('apply.open') }}</span>
@@ -421,6 +443,7 @@
 										<BrandMark v-if="row.manager.tool" :slug="row.manager.tool" class="size-3.5!" /><span class="truncate">{{ row.manager.label }}</span>
 									</span>
 									<FillBar v-else-if="c.key === 'fill' && row.fill" :used="row.fill.used" :capacity="row.fill.capacity" :title="t('usage.usedOf', { used: formatMemory(row.fill.used), capacity: formatMemory(row.fill.capacity) })" />
+									<ScaleTargets v-else-if="c.key === 'c:Targets' && row.targets" :targets="row.targets" />
 									<span
 										v-else
 										class="block truncate"

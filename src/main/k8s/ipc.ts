@@ -3,11 +3,19 @@ import fs from 'node:fs/promises';
 import { K8S, NODE_POOLS, type ForwardRequest, type ListRequest, type LogRequest, type ObjectRef, type ResourceAction, type ShellRequest } from '../../shared/k8s';
 import { HELM_RELEASES } from '../../shared/insights';
 import { access, permissions } from './access';
+import type { DataChange } from '../../shared/care';
+import { certificates } from './certificates';
+import { cleanup } from './cleanup';
+import { dataUsers, saveData } from './data';
 import { diagnose } from './diagnose';
 import { drainPlan, drainStep } from './drain';
+import { autoscaling } from './autoscaling';
+import { registerFilesIpc } from './files';
 import { findings, usageFindings } from './findings';
+import { registerForwardProfilesIpc } from './forwardProfiles';
 import { graph } from './graph';
 import { helmHistory, helmRelease, helmReleases, helmRollback } from './helm';
+import { registerNetpolIpc } from './netpol';
 import { contents, emptyTypes, nodePools, observability } from './observability';
 import { overview } from './overview';
 import { revisions } from './revisions';
@@ -18,6 +26,7 @@ import { closeLogs, closeShell, forwardPort, listForwards, onForwardsChanged, op
 import { stats } from './stats';
 import { upgradeCheck } from './upgrade';
 import { usage } from './usage';
+import { registerVolumesIpc } from './volumes';
 import { cloudInfo } from '../clusters/cloudInfo';
 import { googleUsage } from '../clusters/googleUsage';
 import type { UsageRange } from '../../shared/k8s';
@@ -49,6 +58,9 @@ const sender =
 export function registerK8sIpc(): void {
 	const handle = <A extends unknown[], R>(channel: string, run: (id: string, ...args: A) => Promise<R>): void => ipcMain.handle(channel, (_e, id: string, ...args) => told(id, () => run(id, ...(args as A))));
 
+	registerFilesIpc(own);
+	registerVolumesIpc(own);
+	registerNetpolIpc();
 	ipcMain.handle(K8S.CONNECT, (_e, id: string) => connect(id));
 	ipcMain.handle(K8S.DISCONNECT, (_e, id: string) => disconnect(id));
 	ipcMain.handle(K8S.CONNECTED, () => connected());
@@ -67,6 +79,7 @@ export function registerK8sIpc(): void {
 	handle(K8S.EMPTY_TYPES, async id => emptyTypes(id));
 	handle(K8S.USAGE, async (id, ref: ObjectRef) => usage(id, ref));
 	handle(K8S.USAGE_HISTORY, async (id, ref: ObjectRef, range: UsageRange) => googleUsage(id, ref, range));
+	handle(K8S.AUTOSCALING, async (id, ref: ObjectRef) => autoscaling(id, ref));
 	handle(K8S.DIAGNOSE, async (id, ref: ObjectRef) => diagnose(id, ref));
 	handle(K8S.GRAPH, async (id, scope: { ref?: ObjectRef; namespace?: string }) => graph(id, scope));
 	handle(K8S.SEARCH, async (id, query: string, namespace: string) => search(id, query, namespace));
@@ -76,6 +89,10 @@ export function registerK8sIpc(): void {
 	handle(K8S.HELM_RELEASE, async (id, namespace: string, name: string, reveal: boolean) => helmRelease(id, namespace, name, reveal));
 	handle(K8S.HELM_HISTORY, async (id, namespace: string, name: string) => helmHistory(id, namespace, name));
 	handle(K8S.HELM_ROLLBACK, async (id, namespace: string, name: string, revision: number) => helmRollback(id, namespace, name, revision));
+	handle(K8S.DATA_SAVE, async (id, ref: ObjectRef, changes: DataChange[]) => saveData(id, ref, changes));
+	handle(K8S.DATA_USERS, async (id, ref: ObjectRef) => dataUsers(id, ref));
+	handle(K8S.CERTIFICATES, async (id, namespace: string) => certificates(id, namespace));
+	handle(K8S.CLEANUP, async id => cleanup(id));
 	handle(K8S.REPLACE, async (id, ref: ObjectRef, yaml: string) => replace(id, ref, yaml));
 	handle(K8S.APPLY, async (id, yaml: string, namespace: string) => apply(id, yaml, namespace));
 	handle(K8S.EXPORT, async (id, refs: ObjectRef[]) => exportYaml(id, refs));
@@ -107,6 +124,7 @@ export function registerK8sIpc(): void {
 	ipcMain.on(K8S.SHELL_RESIZE, (_e, shellId: string, cols: number, rows: number) => resizeShell(shellId, cols, rows));
 	ipcMain.handle(K8S.SHELL_CLOSE, (_e, shellId: string) => closeShell(shellId));
 
+	registerForwardProfilesIpc();
 	ipcMain.handle(K8S.FORWARD_LIST, () => listForwards());
 	handle(K8S.FORWARD_START, async (id, request: ForwardRequest) => startForward(id, request));
 	ipcMain.handle(K8S.FORWARD_STOP, (_e, forwardId: string) => stopForward(forwardId));

@@ -1,0 +1,28 @@
+/** Texts of the port forward profiles. */
+export const forwardsEn = {
+	forwardProfiles: {
+		title: 'Profiles',
+		save: 'Save running ones as profile',
+		saveTitle: 'Save port forwards as profile',
+		renameTitle: 'Rename profile',
+		name: 'Name',
+		namePlaceholder: 'e.g. Shop local',
+		contents: 'Port forwards',
+		start: 'Start',
+		startRest: 'Start the missing ones',
+		stop: 'Stop',
+		rename: 'Rename',
+		remove: 'Delete',
+		removeTitle: 'Delete profile “{name}”?',
+		removeMessage: 'Port forwards that are running keep running.',
+		active: '{running} of {count} active',
+		started: '{n} port forward started | {n} port forwards started',
+		nothing: 'No port forward started',
+		allRunning: 'All are running already',
+		notConnected: 'Not connected: {names}',
+		stopped: 'Port forwards of “{name}” stopped',
+		waiting: 'Waiting for a ready pod',
+		paletteStart: 'Start port forwards: {name}',
+		paletteStop: 'Stop port forwards: {name}',
+	},
+};

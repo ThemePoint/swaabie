@@ -5,6 +5,7 @@
 	import type { Cluster } from '../../../shared/ipc';
 	import { HELM_RELEASES, type ResourceGraph } from '../../../shared/insights';
 	import type { ObjectRef } from '../../../shared/k8s';
+	import type { NetworkMarks } from '../../../shared/netpol';
 	import ResourceMap from '../graph/ResourceMap.vue';
 	import { componentsOf } from '../graph/layout';
 	import NamespaceSelect from '../resources/NamespaceSelect.vue';
@@ -39,17 +40,37 @@
 			const result = await window.api.k8s.graph(props.cluster.id, { namespace: namespace.value || undefined });
 			if (own !== request) return;
 			graph.value = result;
+			void loadMarks();
 			error.value = null;
 		} catch (err) {
 			if (own === request && connected.value) error.value = cleanError(err);
 		}
 	}
+	// ---- what NetworkPolicies restrict ----
+	const RULES_KEY = 'swaabie.map.rules';
+	const withRules = ref<boolean>(localStorage.getItem(RULES_KEY) === '1');
+	const marks = shallowRef<NetworkMarks | null>(null);
+	async function loadMarks(): Promise<void> {
+		if (!withRules.value) return;
+		const asked = namespace.value;
+		try {
+			const found = await window.api.netpol.marks(props.cluster.id, asked);
+			if (asked === namespace.value) marks.value = found;
+		} catch (err) {
+			if (asked === namespace.value && connected.value) error.value = cleanError(err);
+		}
+	}
+	watch(withRules, on => {
+		localStorage.setItem(RULES_KEY, on ? '1' : '0');
+		if (on && connected.value) void loadMarks();
+	});
 	defineExpose({ load });
 	usePolling(load, () => connected.value && view.value === 'workspace', 15_000);
 	watch(changes, () => connected.value && void load());
 	const map = ref<InstanceType<typeof ResourceMap> | null>(null);
 	watch(namespace, () => {
 		graph.value = null;
+		marks.value = null;
 		selected.value = null;
 		void load();
 	});
@@ -107,6 +128,9 @@
 			<label class="flex cursor-pointer items-center gap-2" @click.self="withConfig = !withConfig">
 				<UiCheckbox v-model="withConfig" :label="t('graph.config')" /><span>{{ t('graph.config') }}</span>
 			</label>
+			<label class="flex cursor-pointer items-center gap-2" @click.self="withRules = !withRules">
+				<UiCheckbox v-model="withRules" :label="t('netpol.toggle')" /><span>{{ t('netpol.toggle') }}</span>
+			</label>
 			<label class="relative ml-auto flex w-44 items-center">
 				<Search class="pointer-events-none absolute left-2 size-3.5 text-zinc-400" />
 				<input
@@ -137,7 +161,7 @@
 						</li>
 					</ul>
 				</div>
-				<ResourceMap v-else ref="map" :key="namespace" direction="right" :nodes="nodes" :edges="graph.edges" :selected="selected" @select="select" @open="openObject(cluster, $event)" @menu="menu" />
+				<ResourceMap v-else ref="map" :key="namespace" direction="right" :nodes="nodes" :edges="graph.edges" :marks="withRules ? marks : null" :selected="selected" @select="select" @open="openObject(cluster, $event)" @menu="menu" />
 			</div>
 			<aside v-if="selected && connected" class="relative shrink-0 border-l border-zinc-200 bg-white" :style="{ width: `${panel.width.value}px`, maxWidth: 'calc(100% - 10rem)' }">
 				<div class="absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize" @pointerdown.prevent="panel.startResize" @dblclick="panel.reset" />

@@ -2,7 +2,7 @@
 	import { computed } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import type { UsagePoint } from '../../../shared/k8s';
-	import { LEVEL_LINE, levelOf, type Bound, type Level, type Scaling } from '../../usageLevels';
+	import { LEVEL_LINE, levelOf, type Bound, type Level, type Mark, type Scaling } from '../../usageLevels';
 
 	/** The course of one measure. Charts below each other share their time and pointer. */
 	const props = defineProps<{
@@ -19,6 +19,7 @@
 		/** Whole numbers that jump, such as pods. */
 		stepped?: boolean;
 		scalings?: Scaling[];
+		marks?: Mark[];
 		/** Shown in place of the peak. */
 		summary?: string;
 	}>();
@@ -67,15 +68,23 @@
 	const timeAt = computed(() => (hovered.value ? { left: `${x(hovered.value.at)}%`, transform: `translateX(-${x(hovered.value.at)}%)` } : {}));
 	const marked = computed(() => hovered.value ?? props.points.at(-1) ?? null);
 	const hoveredScaling = computed(() => props.scalings?.find(s => s.at === hovered.value?.at));
+	const shownMarks = computed(() => (props.marks ?? []).filter(m => m.at >= props.start && m.at <= props.end));
+	/** The one pointed at, give or take a little. */
+	const hoveredMark = computed(() => {
+		const at = pointer.value;
+		const near = at === null ? [] : shownMarks.value.filter(m => Math.abs(m.at - at) < (props.end - props.start) * 0.015);
+		return near.length ? near.reduce((a, b) => (Math.abs(a.at - at!) < Math.abs(b.at - at!) ? a : b)) : undefined;
+	});
 	const aside = computed(() => props.summary ?? t('usage.peak', { value: props.format(peak.value) }));
 </script>
 
 <template>
 	<section>
 		<p class="flex items-baseline gap-2 text-[11px] text-zinc-500 tabular-nums">
-			<span class="mr-auto text-zinc-700">{{ label }}</span>
+			<span class="mr-auto shrink-0 text-zinc-700">{{ label }}</span>
 			<template v-if="hovered">
-				<span v-if="hoveredScaling">{{ t('usage.scaled', { from: hoveredScaling.from, to: hoveredScaling.to }) }}</span>
+				<span v-if="hoveredMark" class="min-w-0 truncate text-zinc-700">{{ hoveredMark.text }}</span>
+				<span v-else-if="hoveredScaling">{{ t('usage.scaled', { from: hoveredScaling.from, to: hoveredScaling.to }) }}</span>
 				<span class="font-medium text-zinc-900">{{ format(hovered.value) }}</span>
 			</template>
 			<span v-else>{{ aside }}</span>
@@ -87,8 +96,11 @@
 					<path :d="path(p.points)" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
 				</g>
 			</svg>
+			<span v-for="m in shownMarks" :key="`${m.at}${m.text}`" class="absolute inset-y-0 border-l border-dashed" :class="m === hoveredMark ? 'border-zinc-900' : 'border-zinc-400'" :style="{ left: `${x(m.at)}%` }" data-mark />
 			<div v-for="b in drawn" :key="b.key" class="absolute inset-x-0 border-t border-zinc-400" :class="isUpper(b) ? 'border-dashed' : 'border-dotted'" :style="{ top: `${y(b.value)}%` }">
-				<span class="absolute left-0 rounded-sm bg-white/80 px-1 text-[10px] leading-3.5 text-zinc-600 tabular-nums" :class="isUpper(b) || y(b.value) > 70 ? 'bottom-0' : 'top-0'">{{ b.name }} {{ format(b.value) }}</span>
+				<span class="absolute z-10 rounded-sm bg-white px-1 text-[10px] leading-3.5 text-zinc-600 tabular-nums" :class="[isUpper(b) || y(b.value) > 70 ? 'bottom-0' : 'top-0', b.key === 'target' || b.key === 'advice' ? 'right-0' : 'left-0']"
+					>{{ b.name }} {{ format(b.value) }}</span
+				>
 			</div>
 			<span
 				v-for="s in scalings"

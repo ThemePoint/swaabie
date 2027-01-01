@@ -8,6 +8,7 @@
 	import StatusDot from '../ui/StatusDot.vue';
 	import TreeRow from './TreeRow.vue';
 	import { useClusterMenu } from './useClusterMenu';
+	import { useView } from '../../composables/useView';
 	import { useClusters } from '../../composables/useClusters';
 	import { useTabs } from '../../composables/useTabs';
 	import { useLogs } from '../../composables/useLogs';
@@ -16,10 +17,11 @@
 	import { useContextMenu } from '../../composables/useContextMenu';
 	import { isEmptyType, loadEmptyTypes, pinned, showEmpty, togglePin } from '../../composables/useExplorer';
 	import { usePolling } from '../../composables/usePolling';
-	import { GROUP_ICONS, groupTypes, iconOf, labelOf, typesIn, type TreeGroup } from '../../resourceInfo';
+	import { GROUP_ICONS, groupTypes, iconOf, labelOf, typesIn, type TreeFolder, type TreeGroup } from '../../resourceInfo';
 
 	const props = defineProps<{ cluster: Cluster }>();
 	const { t } = useI18n();
+	const { view } = useView();
 	const { sessions, statusOf, connect, connectIfNeeded, disconnect, isExpanded, setExpanded, selectCluster, selectedClusterId } = useClusters();
 	const { activeTab } = useTabs();
 	const { showClusterLogs } = useLogs();
@@ -30,7 +32,7 @@
 	const session = computed(() => sessions.get(id.value));
 	const status = computed(() => statusOf(id.value));
 	const live = computed(() => status.value === 'connected');
-	const rowSelected = computed(() => selectedClusterId.value === id.value && !activeTab.value);
+	const rowSelected = computed(() => view.value === 'workspace' && selectedClusterId.value === id.value && !activeTab.value);
 	const all = computed(() => groupTypes(session.value?.types ?? []));
 
 	// ---- pinned types stand on their own, empty ones are left out ----
@@ -40,9 +42,25 @@
 	});
 	/** What is open stays listed, also when its last object is gone. */
 	const isHidden = (type: ResourceType): boolean => !showEmpty.value && isEmptyType(id.value, type.key) && !isSelected(type.key);
-	const groups = computed<TreeGroup[]>(() => {
+	interface Branch {
+		group: TreeGroup['group'];
+		entries: ({ type: ResourceType; folder?: undefined } | { folder: TreeFolder; type?: undefined })[];
+	}
+	const groups = computed<Branch[]>(() => {
 		const listed = (types: ResourceType[]): ResourceType[] => types.filter(x => !pinned.value.includes(x.key) && !isHidden(x));
-		return all.value.map(g => ({ ...g, types: listed(g.types), folders: (g.folders ?? []).map(f => ({ ...f, types: listed(f.types) })).filter(f => f.types.length) })).filter(g => g.types.length || g.folders.length);
+		return all.value
+			.map((g): Branch => {
+				const entries: Branch['entries'] = listed(g.types).map(type => ({ type }));
+				for (const f of g.folders ?? []) {
+					const types = listed(f.types);
+					// A single type needs no folder, except where everything is in folders.
+					const added: Branch['entries'] = types.length === 1 && g.types.length ? [{ type: types[0] }] : types.length ? [{ folder: { ...f, types } }] : [];
+					const at = f.before ? entries.findIndex(e => e.type?.key === f.before) : -1;
+					entries.splice(at < 0 ? entries.length : at, 0, ...added);
+				}
+				return { group: g.group, entries };
+			})
+			.filter(g => g.entries.length);
 	});
 	const hiddenCount = computed(() => all.value.flatMap(typesIn).filter(x => !pinned.value.includes(x.key) && isHidden(x)).length);
 	const EVERY_MS = 3 * 60_000;
@@ -68,7 +86,7 @@
 		if (!open.value) setExpanded(id.value, true);
 		connectIfNeeded(id.value);
 	}
-	const isSelected = (type: string): boolean => activeTab.value?.clusterId === id.value && activeTab.value.type === type;
+	const isSelected = (type: string): boolean => view.value === 'workspace' && activeTab.value?.clusterId === id.value && activeTab.value.type === type;
 	function openType(type: string): void {
 		openResource(props.cluster, type);
 		connectIfNeeded(id.value);
@@ -131,42 +149,33 @@
 				/>
 			</div>
 			<TreeRow v-for="g in groups" :key="g.group" :label="t(`explorer.groups.${g.group}`)" :icon="GROUP_ICONS[g.group]" :muted="!live" expandable :expanded="isExpanded(key(g.group))" @select="flip(key(g.group))">
-				<TreeRow
-					v-for="type in g.types"
-					:key="type.key"
-					:label="labelOf(type)"
-					:icon="iconOf(type.key)"
-					:muted="!live"
-					:selected="isSelected(type.key)"
-					pinnable
-					@select="openType(type.key)"
-					@pin="togglePin(type.key)"
-					@contextmenu="typeMenu($event, type.key)"
-				/>
-				<TreeRow
-					v-for="folder in g.folders ?? []"
-					:key="folder.name"
-					:label="folder.name"
-					:icon="Puzzle"
-					:count="folder.types.length"
-					:muted="!live"
-					expandable
-					:expanded="isExpanded(key(g.group, folder.name))"
-					@select="flip(key(g.group, folder.name))"
-				>
+				<template v-for="{ type, folder } in g.entries" :key="type?.key ?? folder?.name">
+					<TreeRow v-if="type" :label="labelOf(type)" :icon="iconOf(type.key)" :muted="!live" :selected="isSelected(type.key)" pinnable @select="openType(type.key)" @pin="togglePin(type.key)" @contextmenu="typeMenu($event, type.key)" />
 					<TreeRow
-						v-for="type in folder.types"
-						:key="type.key"
-						:label="labelOf(type)"
-						:icon="iconOf(type.key)"
+						v-else-if="folder"
+						:label="folder.name"
+						:icon="folder.icon ?? Puzzle"
+						:count="g.group === 'custom' ? folder.types.length : undefined"
+						:chevron-end="g.group !== 'custom'"
 						:muted="!live"
-						:selected="isSelected(type.key)"
-						pinnable
-						@select="openType(type.key)"
-						@pin="togglePin(type.key)"
-						@contextmenu="typeMenu($event, type.key)"
-					/>
-				</TreeRow>
+						expandable
+						:expanded="isExpanded(key(g.group, folder.name))"
+						@select="flip(key(g.group, folder.name))"
+					>
+						<TreeRow
+							v-for="inner in folder.types"
+							:key="inner.key"
+							:label="labelOf(inner)"
+							:icon="iconOf(inner.key)"
+							:muted="!live"
+							:selected="isSelected(inner.key)"
+							pinnable
+							@select="openType(inner.key)"
+							@pin="togglePin(inner.key)"
+							@contextmenu="typeMenu($event, inner.key)"
+						/>
+					</TreeRow>
+				</template>
 			</TreeRow>
 			<button v-if="hiddenCount" type="button" tabindex="-1" class="flex h-7 w-full items-center gap-1 truncate px-2 text-left text-[11px] text-zinc-400 hover:text-zinc-700" @click="showEmpty = true">
 				{{ t('explorer.hiddenEmpty', { n: hiddenCount }, hiddenCount) }} · <span class="underline underline-offset-2">{{ t('explorer.show') }}</span>

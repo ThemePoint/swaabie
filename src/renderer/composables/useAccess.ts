@@ -35,7 +35,7 @@ export const may = (clusterId: string, target: Pick<ObjectRef, 'type' | 'namespa
 export const titleOf = (clusterId: string, target: Pick<ObjectRef, 'type' | 'namespace'>, action: GuardedAction, label: string): string =>
 	may(clusterId, target, action) ? label : i18n.global.t('access.deniedHint', { action: label.replace(/ …$/, '') });
 
-const GUARDS: Record<string, GuardedAction> = { cordonOn: 'cordon', cordonOff: 'cordon', suspendOn: 'suspend', suspendOff: 'suspend' };
+const GUARDS: Record<string, GuardedAction> = { cordonOn: 'cordon', cordonOff: 'cordon', suspendOn: 'suspend', suspendOff: 'suspend', pauseOn: 'pause', pauseOff: 'pause', files: 'shell' };
 const PLAIN: string[] = ['logs', 'shell', 'forward', 'scale', 'restart', 'trigger', 'drain', 'delete'];
 /** The permission behind a menu item; null for what needs none. */
 export const guardOf = (id: string): GuardedAction | null => GUARDS[id] ?? (PLAIN.includes(id) ? (id as GuardedAction) : null);

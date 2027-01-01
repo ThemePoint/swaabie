@@ -1,9 +1,21 @@
 import type en from './en';
 import { copilotDe, copilotSettingsDe } from './copilot.de';
+import { forwardsDe } from './forwards.de';
+import { careDe } from './care.de';
+import { autoscalingDe } from './autoscaling.de';
+import { conditionsDe } from './conditions.de';
+import { filesDe } from './files.de';
 import { insightsDe } from './insights.de';
+import { netpolDe } from './netpol.de';
 
 export default {
+	...forwardsDe,
+	...careDe,
 	...insightsDe,
+	...filesDe,
+	...autoscalingDe,
+	...conditionsDe,
+	...netpolDe,
 	common: {
 		cancel: 'Abbrechen',
 		close: 'Schließen',
@@ -203,6 +215,7 @@ export default {
 			enabled: 'Touch ID eingeschaltet',
 			explain: 'Swaabie legt den Schlüssel deines Tresors verschlüsselt im macOS-Schlüsselbund ab. Zum Entsperren reicht dann ein Fingerabdruck. Das Master-Passwort selbst wird nicht gespeichert.',
 			label: 'Mit Touch ID entsperren',
+			next: 'Künftig mit Touch ID entsperren',
 			reason: 'Swaabie entsperren',
 			rowHint: 'Statt des Master-Passworts reicht ein Fingerabdruck. Der Schlüssel liegt im macOS-Schlüsselbund.',
 			submit: 'Weiter mit Touch ID',
@@ -403,6 +416,7 @@ export default {
 			map: 'Karte',
 			access: 'Rechte',
 			upgrade: 'Upgrade',
+			cleanup: 'Aufräumen',
 			forwards: 'Port-Forwards',
 			logs: 'Verbindungslog',
 		},
@@ -483,6 +497,10 @@ export default {
 			outOfMemory: { title: 'Zu wenig RAM, Container beendet', text: 'Ein Container wollte in den letzten 24 Stunden mehr RAM, als sein Limit erlaubt, und wurde beendet. Limit anheben oder ein Speicherleck suchen.' },
 			memoryNearLimit: { title: 'RAM knapp unter dem Limit', text: 'In den letzten 7 Tagen kam ein Container auf mindestens 90 % seines Limits. Darüber wird er beendet.' },
 			autoscalerAtMax: { title: 'Autoscaler am Maximum', text: 'Der Autoscaler hätte gern mehr Pods, darf aber nicht. Bei mehr Last wird es langsam.' },
+			autoscalersCollide: {
+				title: 'Zwei Autoscaler steuern dasselbe',
+				text: 'HPA und VPA reagieren hier beide auf CPU oder RAM und arbeiten gegeneinander: Der eine ändert die Zahl der Pods, der andere ihre Größe. Den HPA auf einen anderen Wert umstellen oder den VPA nur empfehlen lassen (Modus Off).',
+			},
 			certificateExpires: { title: 'Zertifikat läuft ab', text: 'Ein TLS-Zertifikat ist abgelaufen oder läuft bald ab. Wird es automatisch erneuert, hat das wohl nicht geklappt. Niedrig heißt: Kein Ingress und kein Pod benutzt es.' },
 			volumeFull: { title: 'Volume fast voll', text: 'Mindestens 85 % sind belegt. Ist das Volume voll, schlagen Schreibzugriffe fehl.' },
 			anonymousAccess: { title: 'Rechte ohne Anmeldung', text: 'Eine Rolle gilt für alle, die den API-Server erreichen, auch ohne Anmeldung. Das Binding sollte weg.' },
@@ -633,6 +651,7 @@ export default {
 		notScaled: 'nicht skaliert',
 	},
 	object: {
+		targets: 'Auslastung und Ziel',
 		editInTab: 'Zum Bearbeiten:',
 		contents: 'Inhalt',
 		emptyNamespace: 'In diesem Namespace liegt nichts.',
@@ -643,7 +662,10 @@ export default {
 			overview: 'Übersicht',
 			logs: 'Logs',
 			usage: 'Observability',
+			files: 'Dateien',
+			network: 'Netzwerk',
 			graph: 'Zusammenhänge',
+			data: 'Daten',
 			values: 'Werte',
 			history: 'Verlauf',
 			manifest: 'Manifest',
@@ -653,8 +675,6 @@ export default {
 		},
 		more: 'Weitere Aktionen',
 		created: 'Erstellt',
-		data: 'Daten',
-		binary: 'Binärdaten',
 		reveal: 'Anzeigen',
 		hide: 'Verbergen',
 		show: '{n} anzeigen',
@@ -681,6 +701,7 @@ export default {
 		openSide: 'Daneben öffnen',
 		logs: 'Logs',
 		shell: 'Shell',
+		files: 'Dateien',
 		forward: 'Port weiterleiten',
 		scale: 'Skalieren …',
 		scaleNow: 'Skalieren',
@@ -688,6 +709,8 @@ export default {
 		trigger: 'Jetzt ausführen',
 		suspendOn: 'Pausieren',
 		suspendOff: 'Fortsetzen',
+		pauseOn: 'Skalierung anhalten',
+		pauseOff: 'Skalierung fortsetzen',
 		cordonOn: 'Für neue Pods sperren',
 		cordonOff: 'Für neue Pods freigeben',
 		drain: 'Leeren …',
@@ -705,6 +728,18 @@ export default {
 			delete: { title: '1 Objekt löschen? | {n} Objekte löschen?', message: 'Das lässt sich nicht rückgängig machen. Was dazugehört, etwa Pods, wird mitgelöscht.', done: '1 wird gelöscht | {n} werden gelöscht' },
 			suspendOn: { title: '1 Cron-Job pausieren? | {n} Cron-Jobs pausieren?', message: 'Bis zum Fortsetzen starten keine neuen Jobs.', done: '1 pausiert | {n} pausiert' },
 			suspendOff: { title: '1 Cron-Job fortsetzen? | {n} Cron-Jobs fortsetzen?', message: 'Jobs starten wieder nach Plan.', done: '1 läuft wieder nach Plan | {n} laufen wieder nach Plan' },
+			pauseOn: {
+				title: '1 Skalierung anhalten? | {n} Skalierungen anhalten?',
+				message: 'Die Zahl der Pods bleibt bis zum Fortsetzen, wie sie ist.',
+				jobs: 'KEDA startet bis zum Fortsetzen keine neuen Jobs.',
+				done: '1 angehalten | {n} angehalten',
+			},
+			pauseOff: {
+				title: '1 Skalierung fortsetzen? | {n} Skalierungen fortsetzen?',
+				message: 'KEDA ändert die Zahl der Pods wieder nach den Triggern.',
+				jobs: 'KEDA startet wieder Jobs nach den Triggern.',
+				done: '1 Skalierung läuft wieder | {n} Skalierungen laufen wieder',
+			},
 			cordonOn: { title: '1 Node für neue Pods sperren? | {n} Nodes für neue Pods sperren?', message: 'Laufende Pods bleiben, neue kommen auf andere Nodes.', done: '1 Node gesperrt | {n} Nodes gesperrt' },
 			cordonOff: { title: '1 Node für neue Pods freigeben? | {n} Nodes für neue Pods freigeben?', message: 'Die Nodes nehmen wieder neue Pods an.', done: '1 Node freigegeben | {n} Nodes freigegeben' },
 		},
@@ -716,6 +751,8 @@ export default {
 			trigger: '{name} gestartet',
 			suspendOn: '{name} pausiert',
 			suspendOff: '{name} läuft wieder nach Plan',
+			pauseOn: 'Skalierung von {name} angehalten',
+			pauseOff: 'Skalierung von {name} läuft wieder',
 			cordonOn: '{name} nimmt keine neuen Pods an',
 			cordonOff: '{name} nimmt wieder Pods an',
 		},
@@ -753,6 +790,18 @@ export default {
 			suspendOff: {
 				title: '{name} fortsetzen?',
 				message: 'Jobs starten wieder nach Plan.',
+				confirm: 'Fortsetzen',
+			},
+			pauseOn: {
+				title: 'Skalierung von {name} anhalten?',
+				message: 'Die Zahl der Pods bleibt bis zum Fortsetzen, wie sie ist.',
+				jobs: 'KEDA startet bis zum Fortsetzen keine neuen Jobs.',
+				confirm: 'Anhalten',
+			},
+			pauseOff: {
+				title: 'Skalierung von {name} fortsetzen?',
+				message: 'KEDA ändert die Zahl der Pods wieder nach den Triggern.',
+				jobs: 'KEDA startet wieder Jobs nach den Triggern.',
 				confirm: 'Fortsetzen',
 			},
 			cordonOn: {

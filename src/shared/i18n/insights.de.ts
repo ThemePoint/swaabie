@@ -130,7 +130,6 @@ export const insightsDe = {
 		count: '1 Treffer | {n} Treffer',
 		first: 'die ersten {n}',
 		searching: 'Sucht …',
-		notConnected: 'Nicht verbunden, daher nicht durchsucht',
 		noClusters: 'Noch kein Cluster verbunden.',
 		failed: 'Eine Art war nicht lesbar | {n} Arten waren nicht lesbar',
 		inAll: 'In allen Clustern suchen',

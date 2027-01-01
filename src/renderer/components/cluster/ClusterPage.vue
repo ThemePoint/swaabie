@@ -12,6 +12,7 @@
 	import FindingsPanel from './FindingsPanel.vue';
 	import MapPanel from './MapPanel.vue';
 	import AccessPanel from './AccessPanel.vue';
+	import CleanupPanel from './CleanupPanel.vue';
 	import UpgradePanel from './UpgradePanel.vue';
 	import ForwardsPanel from './ForwardsPanel.vue';
 	import { useClusters } from '../../composables/useClusters';
@@ -91,12 +92,12 @@
 			<button v-else type="button" class="primary" @click="connect(cluster.id)"><Plug class="size-3.5" />{{ t('overview.connect') }}</button>
 		</div>
 
-		<nav class="flex h-9 shrink-0 items-stretch gap-4 border-b border-zinc-200 px-4 text-xs" :aria-label="cluster.name">
+		<nav class="flex h-9 shrink-0 items-stretch gap-4 overflow-x-auto overflow-y-hidden border-b border-zinc-200 px-4 text-xs [scrollbar-width:none]" :aria-label="cluster.name">
 			<button
 				v-for="section in CLUSTER_SECTIONS"
 				:key="section"
 				type="button"
-				class="-mb-px inline-flex items-center gap-1.5 border-b-2 outline-none transition-colors focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-zinc-400"
+				class="inline-flex shrink-0 items-center gap-1.5 border-b-2 outline-none transition-colors focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-zinc-400"
 				:class="clusterSection === section ? 'border-zinc-900 text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-800'"
 				:aria-current="clusterSection === section ? 'page' : undefined"
 				@click="clusterSection = section"
@@ -114,6 +115,7 @@
 			<MapPanel v-else-if="clusterSection === 'map'" ref="own" :cluster="cluster" />
 			<AccessPanel v-else-if="clusterSection === 'access'" ref="own" :cluster="cluster" />
 			<UpgradePanel v-else-if="clusterSection === 'upgrade'" ref="own" :cluster="cluster" />
+			<CleanupPanel v-else-if="clusterSection === 'cleanup'" ref="own" :cluster="cluster" />
 			<ForwardsPanel v-else-if="clusterSection === 'forwards'" :cluster="cluster" :forwards="ownForwards" />
 			<div v-else class="h-full overflow-y-auto px-5 py-4"><ClusterLogs :cluster-id="cluster.id" /></div>
 		</div>

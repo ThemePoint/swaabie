@@ -1,8 +1,20 @@
 import { copilotEn, copilotSettingsEn } from './copilot.en';
+import { forwardsEn } from './forwards.en';
+import { careEn } from './care.en';
+import { autoscalingEn } from './autoscaling.en';
+import { conditionsEn } from './conditions.en';
+import { filesEn } from './files.en';
 import { insightsEn } from './insights.en';
+import { netpolEn } from './netpol.en';
 
 export default {
+	...forwardsEn,
+	...careEn,
 	...insightsEn,
+	...filesEn,
+	...autoscalingEn,
+	...conditionsEn,
+	...netpolEn,
 	common: {
 		cancel: 'Cancel',
 		close: 'Close',
@@ -202,6 +214,7 @@ export default {
 			enabled: 'Touch ID turned on',
 			explain: "Swaabie keeps your vault's key encrypted in the macOS keychain. A fingerprint then unlocks it. The master password itself is not stored.",
 			label: 'Unlock with Touch ID',
+			next: 'Use Touch ID from now on',
 			reason: 'unlock Swaabie',
 			rowHint: 'A fingerprint instead of the master password. The key is kept in the macOS keychain.',
 			submit: 'Continue with Touch ID',
@@ -402,6 +415,7 @@ export default {
 			map: 'Map',
 			access: 'Access',
 			upgrade: 'Upgrade',
+			cleanup: 'Clean up',
 			forwards: 'Port forwards',
 			logs: 'Connection log',
 		},
@@ -482,6 +496,10 @@ export default {
 			outOfMemory: { title: 'Out of memory, container killed', text: 'In the last 24 hours a container wanted more memory than its limit allows and was killed. Raise the limit or look for a leak.' },
 			memoryNearLimit: { title: 'Memory close to the limit', text: 'In the last 7 days a container reached at least 90 % of its limit. Above it, it gets killed.' },
 			autoscalerAtMax: { title: 'Autoscaler at its maximum', text: 'The autoscaler would like more pods but may not add any. More load will make things slow.' },
+			autoscalersCollide: {
+				title: 'Two autoscalers work on the same thing',
+				text: 'HPA and VPA both react to CPU or memory here and work against each other: one changes the number of pods, the other their size. Point the HPA at something else, or let the VPA only recommend (mode Off).',
+			},
 			certificateExpires: { title: 'Certificate expires', text: 'A TLS certificate has expired or soon will. If it is renewed automatically, that probably failed. Low means no ingress or pod uses it.' },
 			volumeFull: { title: 'Volume almost full', text: 'At least 85 % is taken. Once the volume is full, writing fails.' },
 			anonymousAccess: { title: 'Permissions without signing in', text: 'A role applies to everyone who reaches the API server, signed in or not. The binding should go.' },
@@ -629,6 +647,7 @@ export default {
 		notScaled: 'not scaled',
 	},
 	object: {
+		targets: 'Current and target',
 		editInTab: 'To edit it:',
 		contents: 'Contents',
 		emptyNamespace: 'There is nothing in this namespace.',
@@ -639,7 +658,10 @@ export default {
 			overview: 'Overview',
 			logs: 'Logs',
 			usage: 'Observability',
+			files: 'Files',
+			network: 'Network',
 			graph: 'Connections',
+			data: 'Data',
 			values: 'Values',
 			history: 'History',
 			manifest: 'Manifest',
@@ -649,8 +671,6 @@ export default {
 		},
 		more: 'More actions',
 		created: 'Created',
-		data: 'Data',
-		binary: 'Binary data',
 		reveal: 'Reveal',
 		hide: 'Hide',
 		show: 'Show {n}',
@@ -677,6 +697,7 @@ export default {
 		openSide: 'Open to the side',
 		logs: 'Logs',
 		shell: 'Shell',
+		files: 'Files',
 		forward: 'Forward port',
 		scale: 'Scale…',
 		scaleNow: 'Scale',
@@ -684,6 +705,8 @@ export default {
 		trigger: 'Run now',
 		suspendOn: 'Suspend',
 		suspendOff: 'Resume',
+		pauseOn: 'Pause scaling',
+		pauseOff: 'Resume scaling',
 		cordonOn: 'Stop scheduling here',
 		cordonOff: 'Allow scheduling again',
 		drain: 'Drain…',
@@ -701,6 +724,13 @@ export default {
 			delete: { title: 'Delete 1 object? | Delete {n} objects?', message: 'This can not be undone. What belongs to them, such as pods, is deleted too.', done: '1 is being deleted | {n} are being deleted' },
 			suspendOn: { title: 'Suspend 1 cron job? | Suspend {n} cron jobs?', message: 'No new jobs start until they are resumed.', done: '1 suspended | {n} suspended' },
 			suspendOff: { title: 'Resume 1 cron job? | Resume {n} cron jobs?', message: 'Jobs start on schedule again.', done: '1 is back on schedule | {n} are back on schedule' },
+			pauseOn: {
+				title: 'Pause scaling of 1 object? | Pause scaling of {n} objects?',
+				message: 'The number of pods stays as it is until scaling is resumed.',
+				jobs: 'KEDA starts no new jobs until scaling is resumed.',
+				done: '1 paused | {n} paused',
+			},
+			pauseOff: { title: 'Resume scaling of 1 object? | Resume scaling of {n} objects?', message: 'KEDA changes the number of pods by its triggers again.', jobs: 'KEDA starts jobs by its triggers again.', done: '1 resumed | {n} resumed' },
 			cordonOn: { title: 'Cordon 1 node? | Cordon {n} nodes?', message: 'Running pods stay, new ones go to other nodes.', done: '1 node cordoned | {n} nodes cordoned' },
 			cordonOff: { title: 'Uncordon 1 node? | Uncordon {n} nodes?', message: 'The nodes take new pods again.', done: '1 node uncordoned | {n} nodes uncordoned' },
 		},
@@ -712,6 +742,8 @@ export default {
 			trigger: '{name} started',
 			suspendOn: '{name} suspended',
 			suspendOff: '{name} resumed',
+			pauseOn: 'Scaling of {name} paused',
+			pauseOff: 'Scaling of {name} resumed',
 			cordonOn: '{name} takes no new pods',
 			cordonOff: '{name} takes pods again',
 		},
@@ -749,6 +781,18 @@ export default {
 			suspendOff: {
 				title: 'Resume {name}?',
 				message: 'Jobs start on schedule again.',
+				confirm: 'Resume',
+			},
+			pauseOn: {
+				title: 'Pause scaling of {name}?',
+				message: 'The number of pods stays as it is until scaling is resumed.',
+				jobs: 'KEDA starts no new jobs until scaling is resumed.',
+				confirm: 'Pause',
+			},
+			pauseOff: {
+				title: 'Resume scaling of {name}?',
+				message: 'KEDA changes the number of pods by its triggers again.',
+				jobs: 'KEDA starts jobs by its triggers again.',
 				confirm: 'Resume',
 			},
 			cordonOn: {

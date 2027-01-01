@@ -15,9 +15,9 @@
 
 	const sections: { id: SettingsSection; icon: typeof Tags }[] = [
 		{ id: 'general', icon: SlidersHorizontal },
+		{ id: 'accounts', icon: UserRound },
 		{ id: 'categories', icon: Tags },
 		{ id: 'environments', icon: Layers },
-		{ id: 'accounts', icon: UserRound },
 		{ id: 'copilot', icon: Sparkle },
 		{ id: 'logs', icon: Logs },
 	];

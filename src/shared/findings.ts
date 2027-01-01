@@ -19,6 +19,7 @@ export const FINDING_CHECKS = {
 	outOfMemory: 'problem',
 	memoryNearLimit: 'problem',
 	autoscalerAtMax: 'problem',
+	autoscalersCollide: 'problem',
 	certificateExpires: 'problem',
 	volumeFull: 'problem',
 	anonymousAccess: 'security',

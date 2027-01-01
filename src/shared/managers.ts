@@ -21,7 +21,7 @@ interface Metadata {
 	labels?: Record<string, string> | null;
 	annotations?: Record<string, string> | null;
 	ownerReferences?: { apiVersion: string; kind: string; name: string; controller?: boolean }[] | null;
-	managedFields?: { manager?: string; subresource?: string; time?: string }[] | null;
+	managedFields?: { manager?: string; subresource?: string; time?: string; fieldsV1?: Record<string, Record<string, unknown>> }[] | null;
 }
 
 /** Programs under which the API server notes the two: Terraform's typed resources sign as `HashiCorp`, its manifests as `Terraform`. */
@@ -30,6 +30,37 @@ function toolOfWriter(name: string): ManagerTool | null {
 	if (/^(terraform|hashicorp|opentofu)/i.test(name)) return 'terraform';
 	return null;
 }
+
+const EXTERNAL_SECRETS = /^externalsecrets\.external-secrets\.io\/(.+)$/;
+
+/** The operator that fills a Secret or ConfigMap by itself and puts back whatever is changed by hand. */
+export interface DataSource {
+	label: string;
+	/** The object the values are described in. */
+	kind?: string;
+	group?: string;
+	name?: string;
+	/** Only these keys are its own; unset: all of them. */
+	keys?: string[];
+}
+export function dataSourceOf(object: object): DataSource | null {
+	const metadata: Metadata = object;
+	const owner = (metadata.ownerReferences ?? []).find(o => o.controller && isCustom(o.apiVersion));
+	const writer = (metadata.managedFields ?? []).find(f => EXTERNAL_SECRETS.test(f.manager ?? ''));
+	const external = EXTERNAL_SECRETS.exec(writer?.manager ?? '')?.[1];
+	if (external || metadata.labels?.['reconcile.external-secrets.io/managed'] === 'true') {
+		// It may also only add its keys to a Secret of somebody else (creation policy `Merge`).
+		const own = writer?.fieldsV1?.['f:data'];
+		const keys = !owner && own ? Object.keys(own).flatMap(k => (k.startsWith('f:') ? [k.slice(2)] : [])) : undefined;
+		const name = external ?? owner?.name;
+		return { label: 'External Secrets', kind: 'ExternalSecret', group: 'external-secrets.io', ...(name ? { name } : {}), ...(keys ? { keys } : {}) };
+	}
+	const certificate = metadata.annotations?.['cert-manager.io/certificate-name'];
+	if (certificate) return { label: 'cert-manager', kind: 'Certificate', group: 'cert-manager.io', name: certificate };
+	if (metadata.labels?.['secrets-store.csi.k8s.io/managed'] === 'true') return { label: 'Secrets Store CSI Driver' };
+	return owner ? { label: owner.kind, kind: owner.kind, group: owner.apiVersion.split('/')[0], name: owner.name } : null;
+}
+export const isSourced = (source: DataSource | null, key: string): boolean => !!source && (!source.keys || source.keys.includes(key));
 
 export function managerOf(object: object): Manager | null {
 	const metadata: Metadata = object;
@@ -40,7 +71,7 @@ export function managerOf(object: object): Manager | null {
 
 	// Operators before all others: External Secrets copies the labels and annotations of its ExternalSecret,
 	// Argo CD's and Helm's included, onto the Secret it writes.
-	const external = writers.map(f => /^externalsecrets\.external-secrets\.io\/(.+)$/.exec(f.manager!)?.[1]).find(Boolean);
+	const external = writers.map(f => EXTERNAL_SECRETS.exec(f.manager!)?.[1]).find(Boolean);
 	if (external || labels['reconcile.external-secrets.io/managed'] === 'true') return operator('External Secrets', external);
 	const certificate = annotations['cert-manager.io/certificate-name'];
 	if (certificate) return operator('cert-manager', certificate);

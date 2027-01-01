@@ -5,7 +5,7 @@
 	import UsageChart from './UsageChart.vue';
 	import type { Course } from '../../composables/useCourse';
 	import type { Series } from '../../composables/useUsage';
-	import type { Bound, Scaling } from '../../usageLevels';
+	import type { Bound, Mark, Scaling } from '../../usageLevels';
 
 	/** The course of several measures below each other, with one time range and one pointer. */
 	export interface CourseChart {
@@ -17,7 +17,7 @@
 		scalings?: Scaling[];
 		summary?: string;
 	}
-	const props = defineProps<{ course: Course; charts: CourseChart[] }>();
+	const props = defineProps<{ course: Course; charts: CourseChart[]; marks?: Mark[] }>();
 	const { t, locale } = useI18n();
 	// The course lives as long as the page it was made for.
 	// eslint-disable-next-line vue/no-setup-props-reactivity-loss
@@ -62,6 +62,7 @@
 					:clock="clock"
 					:stepped="c.stepped"
 					:scalings="c.scalings"
+					:marks="marks"
 					:summary="c.summary"
 				/>
 			</template>

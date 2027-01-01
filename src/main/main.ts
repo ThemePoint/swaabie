@@ -2,6 +2,7 @@ import { app } from 'electron';
 import started from 'electron-squirrel-startup';
 import { bootstrap } from './bootstrap';
 import { disconnectAll } from './k8s/sessions';
+import { helperRemovals } from './k8s/volumes';
 import log from './logger';
 import { appIcon } from './window';
 import { installAppMenu } from './menu';
@@ -32,4 +33,14 @@ app.on('window-all-closed', () => {
 });
 
 // Close log streams, shells and port forwards before quitting. That happens at once, so quitting is not held up for it.
-app.on('before-quit', () => void disconnectAll());
+// Only a helper pod that is still in a cluster is worth a moment; it ends by itself if that is not enough.
+const REMOVAL_MS = 5000;
+let waited = false;
+app.on('before-quit', event => {
+	void disconnectAll();
+	const removals = waited ? null : helperRemovals();
+	if (!removals) return;
+	event.preventDefault();
+	waited = true;
+	void Promise.race([removals, new Promise(resolve => setTimeout(resolve, REMOVAL_MS))]).then(() => app.quit());
+});

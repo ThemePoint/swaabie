@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { z } from 'zod';
+import { VIEWS_MAX, type SavedView } from '../../shared/care';
+import { savedViewSchema } from '../storage/schema';
 import { CLOUD_PROVIDERS, IPC, type CloudProvider, type CloudProviderInfo, type Cluster, type ClusterInput, type ClusterMeta, type KubeconfigImport, type KubeconfigSource, type OpenTab, type UpdateClusterResult } from '../../shared/ipc';
 import { awsProfiles, cloudProviders, discoverClusters } from './cloud';
 import { defaultKubeconfigFiles, manualKubeconfig, readKubeconfig, type KubeContext } from '../k8s/kubeconfig';
@@ -140,6 +143,8 @@ export function registerClustersIpc(): void {
 	});
 
 	// ---- open tabs ----
+	ipcMain.handle(IPC.VIEWS_GET, (): SavedView[] => getVaultData().views);
+	ipcMain.handle(IPC.VIEWS_SAVE, (_e, views: SavedView[]): SavedView[] => updateVaultData(d => void (d.views = z.array(savedViewSchema).max(VIEWS_MAX).parse(views))).views);
 	ipcMain.handle(IPC.TABS_GET, (): OpenTab[] => getVaultData().openTabs);
 	ipcMain.handle(IPC.TABS_SAVE, (_e, tabs: OpenTab[]): void => void updateVaultData(d => void (d.openTabs = tabs.slice(0, 100))));
 }

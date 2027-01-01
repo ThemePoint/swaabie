@@ -114,12 +114,12 @@
 			<button type="button" class="icon-button" :title="t('common.close')" @click="emit('close')"><X class="size-3.5" /></button>
 		</header>
 
-		<nav class="flex h-9 shrink-0 items-stretch gap-4 border-b border-zinc-200 px-4 text-xs">
+		<nav class="flex h-9 shrink-0 items-stretch gap-4 overflow-x-auto overflow-y-hidden border-b border-zinc-200 px-4 text-xs [scrollbar-width:none]">
 			<button
 				v-for="s in SECTIONS"
 				:key="s"
 				type="button"
-				class="-mb-px inline-flex items-center gap-1.5 border-b-2 outline-none transition-colors focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-zinc-400"
+				class="inline-flex shrink-0 items-center gap-1.5 border-b-2 outline-none transition-colors focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-zinc-400"
 				:class="section === s ? 'border-zinc-900 text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-800'"
 				:aria-current="section === s ? 'page' : undefined"
 				@click="section = s"

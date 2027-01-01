@@ -1,3 +1,4 @@
+import { SCALED_JOB, SCALED_OBJECT } from '../shared/keda';
 import type { Component } from 'vue';
 import {
 	AlarmClock,
@@ -43,16 +44,15 @@ export type ResourceGroup = 'workloads' | 'network' | 'config' | 'storage' | 'ac
 const RBAC = 'rbac.authorization.k8s.io';
 /** What each folder of the tree holds, in order. Built-in kinds named nowhere go to More, all others to Custom. */
 const GROUPS: [Exclude<ResourceGroup, 'custom' | 'more'>, string[]][] = [
-	[
-		'workloads',
-		['pods', 'deployments.apps', 'statefulsets.apps', 'daemonsets.apps', 'jobs.batch', 'cronjobs.batch', 'replicasets.apps', 'replicationcontrollers', 'horizontalpodautoscalers.autoscaling', 'poddisruptionbudgets.policy', HELM_RELEASES],
-	],
+	['workloads', ['pods', 'deployments.apps', 'statefulsets.apps', 'daemonsets.apps', 'jobs.batch', 'cronjobs.batch', 'replicasets.apps', 'replicationcontrollers', 'poddisruptionbudgets.policy', HELM_RELEASES]],
 	['network', ['services', 'ingresses.networking.k8s.io', 'endpointslices.discovery.k8s.io', 'networkpolicies.networking.k8s.io', 'ingressclasses.networking.k8s.io']],
 	['config', ['configmaps', 'secrets', 'resourcequotas', 'limitranges']],
 	['storage', ['persistentvolumeclaims', 'persistentvolumes', 'storageclasses.storage.k8s.io']],
 	['access', ['serviceaccounts', `roles.${RBAC}`, `rolebindings.${RBAC}`, `clusterroles.${RBAC}`, `clusterrolebindings.${RBAC}`]],
 	['cluster', ['nodes', NODE_POOLS, 'namespaces', 'events', 'customresourcedefinitions.apiextensions.k8s.io']],
 ];
+/** Together in a folder of the workloads. */
+const AUTOSCALERS = ['horizontalpodautoscalers.autoscaling', 'verticalpodautoscalers.autoscaling.k8s.io', SCALED_OBJECT, SCALED_JOB];
 /** Superseded (endpoints) or of no use in a list (componentstatuses, revisions). */
 const HIDDEN = new Set(['endpoints', 'componentstatuses', 'controllerrevisions.apps', 'podtemplates']);
 
@@ -67,6 +67,9 @@ const ICONS: Record<string, Component> = {
 	'jobs.batch': ListChecks,
 	'cronjobs.batch': CalendarClock,
 	'horizontalpodautoscalers.autoscaling': Scaling,
+	'verticalpodautoscalers.autoscaling.k8s.io': Scaling,
+	[SCALED_OBJECT]: Scaling,
+	[SCALED_JOB]: Scaling,
 	services: Waypoints,
 	'ingresses.networking.k8s.io': Globe,
 	'networkpolicies.networking.k8s.io': Shield,
@@ -101,11 +104,18 @@ export function labelOf(type: Pick<ResourceType, 'kind' | 'plural'>): string {
 	return same < 2 ? type.plural : type.kind.slice(0, same) + type.plural.slice(same);
 }
 
+export interface TreeFolder {
+	name: string;
+	types: ResourceType[];
+	icon?: Component;
+	/** The type it stands in front of; otherwise it comes last. */
+	before?: string;
+}
 export interface TreeGroup {
 	group: ResourceGroup;
 	types: ResourceType[];
 	/** Custom resources: one folder per API group. */
-	folders?: { name: string; types: ResourceType[] }[];
+	folders?: TreeFolder[];
 }
 
 /** Everything in a group, its folders included. */
@@ -116,9 +126,11 @@ export function groupTypes(types: ResourceType[]): TreeGroup[] {
 	if (byKey.has('nodes')) byKey.set(NODE_POOLS, NODE_POOL_TYPE);
 	if (byKey.has('secrets')) byKey.set(HELM_RELEASES, HELM_TYPE);
 	const groups: TreeGroup[] = GROUPS.map(([group, keys]) => {
-		const found = keys.flatMap(k => byKey.get(k) ?? []);
-		for (const t of found) byKey.delete(t.key);
-		return { group, types: found };
+		const take = (list: string[]): ResourceType[] => list.flatMap(k => byKey.get(k) ?? []);
+		const found = take(keys);
+		const autoscalers = group === 'workloads' ? take(AUTOSCALERS) : [];
+		for (const t of [...found, ...autoscalers]) byKey.delete(t.key);
+		return { group, types: found, ...(autoscalers.length ? { folders: [{ name: 'Autoscaling', types: autoscalers, icon: Scaling, before: HELM_RELEASES }] } : {}) };
 	});
 	const rest = [...byKey.values()];
 	const folders = new Map<string, ResourceType[]>();
@@ -165,6 +177,7 @@ export function rowTone(type: string, row: TableRow, columns: TableColumn[]): To
 		const [want, have] = [Number(cell('Desired')), Number(cell('Ready'))];
 		return !want ? 'idle' : want === have ? 'good' : have ? 'warn' : 'bad';
 	}
+	if ((type === SCALED_OBJECT || type === SCALED_JOB) && cell('Paused') === 'True') return 'warn';
 	if (type === 'events') return cell('Type') === 'Normal' ? 'idle' : 'warn';
 	return statusTone(cell('Status') ?? cell('Ready') ?? cell('Phase') ?? cell('Health Status'));
 }

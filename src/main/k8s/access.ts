@@ -1,4 +1,5 @@
 import { ACCESS_VERBS, type AccessReport, type AccessVerb, type GuardedAction, type Permissions } from '../../shared/insights';
+import { SCALED_JOB, SCALED_OBJECT } from '../../shared/keda';
 import { includes, RESTARTABLE, SCALABLE, VERSIONED } from '../../shared/k8s';
 import { pooled } from '../clusters/cloudTools';
 import { sessionOf, type KubeSession } from './sessions';
@@ -59,6 +60,7 @@ function ways(type: string): Partial<Record<GuardedAction, Question[][]>> {
 		...(includes(RESTARTABLE, type) ? { restart: [[type === 'pods' ? { ...PODS, verb: 'delete' } : patch]] } : {}),
 		...(includes(VERSIONED, type) ? { rollback: [[patch]] } : {}),
 		...(type === 'cronjobs.batch' ? { trigger: [[{ verb: 'create', group: 'batch', resource: 'jobs' }]], suspend: [[patch]] } : {}),
+		...(type === SCALED_OBJECT || type === SCALED_JOB ? { pause: [[patch]] } : {}),
 		...(type === 'nodes' ? { cordon: [[patch]], drain: [[patch, exec('create', 'eviction')]] } : {}),
 		delete: [[{ ...own, verb: 'delete' }]],
 		save: [[{ ...own, verb: 'update' }]],

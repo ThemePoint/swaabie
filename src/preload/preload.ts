@@ -1,7 +1,12 @@
+import type { AutoscalingReport } from '../shared/autoscaling';
+import type { CertificateList, CleanupReport, DataChange, DataUsers, SavedView } from '../shared/care';
 import type { FindingsReport, Revision, UsageFindings } from '../shared/findings';
 import type { AccessReport, Diagnosis, HelmRelease, HelmRevision, Permissions, ResourceGraph, SearchResult, UpgradeReport } from '../shared/insights';
 import type { CloudInfo } from '../shared/providers';
-import { contextBridge, ipcRenderer } from 'electron';
+import { FILES, type DownloadResult, type FileList, type FilePlace, type FileProgress, type FileText, type HelperResult, type PickedFiles, type UploadResult, type VolumeReport } from '../shared/files';
+import { NETPOL, type CheckEnd, type CheckResult, type NetworkMarks, type NetworkReport, type NetworkTarget, type Wanted } from '../shared/netpol';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { FORWARDS, type ForwardProfile, type ForwardProfileInput, type ProfileStart } from '../shared/forwards';
 import {
 	IPC,
 	type AppInfo,
@@ -154,6 +159,37 @@ const api = {
 		deleteChat: (chatId: string) => call<void>(IPC.COPILOT_CHAT_DELETE, chatId),
 		onEvent: (listener: (event: CopilotEvent) => void) => on<CopilotEvent>(IPC.COPILOT_EVENT, listener),
 	},
+	views: {
+		get: () => call<SavedView[]>(IPC.VIEWS_GET),
+		save: (views: SavedView[]) => call<SavedView[]>(IPC.VIEWS_SAVE, views),
+	},
+	files: {
+		list: (id: string, place: FilePlace, dir: string) => call<FileList>(FILES.LIST, id, place, dir),
+		read: (id: string, place: FilePlace, file: string) => call<FileText>(FILES.READ, id, place, file),
+		/** Asks where to; `transferId` is made up by the window, for progress and cancelling. */
+		download: (id: string, transferId: string, place: FilePlace, source: string, folder: boolean, size: number | null) => call<DownloadResult>(FILES.DOWNLOAD, id, transferId, place, source, folder, size),
+		pick: () => call<PickedFiles>(FILES.PICK),
+		/** Only real files from a drop have a path, so the window cannot name one itself. */
+		drop: (files: File[]) =>
+			call<PickedFiles>(
+				FILES.DROP,
+				files.map(f => webUtils.getPathForFile(f)),
+			),
+		upload: (id: string, transferId: string, place: FilePlace, dir: string, token: string, replace: boolean) => call<UploadResult>(FILES.UPLOAD, id, transferId, place, dir, token, replace),
+		cancel: (transferId: string) => call<void>(FILES.CANCEL, transferId),
+		/** Who has a volume claim mounted. */
+		volume: (id: string, namespace: string, claim: string) => call<VolumeReport>(FILES.VOLUME, id, namespace, claim),
+		/** Starts a pod that mounts the claim read-only; `helperId` is made up by the window, for closing it. */
+		openHelper: (id: string, helperId: string, namespace: string, claim: string, image: string) => call<HelperResult>(FILES.HELPER_OPEN, id, helperId, namespace, claim, image),
+		closeHelper: (helperId: string) => call<void>(FILES.HELPER_CLOSE, helperId),
+		onProgress: (listener: (progress: FileProgress) => void) => on<FileProgress>(FILES.PROGRESS, listener),
+	},
+	netpol: {
+		report: (id: string, ref: ObjectRef) => call<NetworkReport>(NETPOL.REPORT, id, ref),
+		targets: (id: string, namespace: string) => call<NetworkTarget[]>(NETPOL.TARGETS, id, namespace),
+		check: (id: string, from: CheckEnd, to: CheckEnd, wanted: Wanted) => call<CheckResult>(NETPOL.CHECK, id, from, to, wanted),
+		marks: (id: string, namespace: string) => call<NetworkMarks>(NETPOL.MARKS, id, namespace),
+	},
 	k8s: {
 		connect: (id: string) => call<ConnectResult>(K8S.CONNECT, id),
 		connected: () => call<Record<string, ConnectResult>>(K8S.CONNECTED),
@@ -176,6 +212,7 @@ const api = {
 		/** From the cloud the cluster runs on; null where there is none. */
 		usageHistory: (id: string, ref: ObjectRef, range: UsageRange) => call<UsageHistory | null>(K8S.USAGE_HISTORY, id, ref, range),
 		/** Why something does not run; null when nothing is wrong. */
+		autoscaling: (id: string, ref: ObjectRef) => call<AutoscalingReport>(K8S.AUTOSCALING, id, ref),
 		diagnose: (id: string, ref: ObjectRef) => call<Diagnosis | null>(K8S.DIAGNOSE, id, ref),
 		graph: (id: string, scope: { ref?: ObjectRef; namespace?: string }) => call<ResourceGraph>(K8S.GRAPH, id, scope),
 		search: (id: string, query: string, namespace: string) => call<SearchResult>(K8S.SEARCH, id, query, namespace),
@@ -186,6 +223,10 @@ const api = {
 		helmRelease: (id: string, namespace: string, name: string, reveal: boolean) => call<HelmRelease>(K8S.HELM_RELEASE, id, namespace, name, reveal),
 		helmHistory: (id: string, namespace: string, name: string) => call<HelmRevision[]>(K8S.HELM_HISTORY, id, namespace, name),
 		helmRollback: (id: string, namespace: string, name: string, revision: number) => call<void>(K8S.HELM_ROLLBACK, id, namespace, name, revision),
+		saveData: (id: string, ref: ObjectRef, changes: DataChange[]) => call<ObjectResult>(K8S.DATA_SAVE, id, ref, changes),
+		dataUsers: (id: string, ref: ObjectRef) => call<DataUsers>(K8S.DATA_USERS, id, ref),
+		certificates: (id: string, namespace: string) => call<CertificateList>(K8S.CERTIFICATES, id, namespace),
+		cleanup: (id: string) => call<CleanupReport>(K8S.CLEANUP, id),
 		replace: (id: string, ref: ObjectRef, yaml: string) => call<ObjectResult>(K8S.REPLACE, id, ref, yaml),
 		apply: (id: string, yaml: string, namespace: string) => call<ApplyResult>(K8S.APPLY, id, yaml, namespace),
 		action: (id: string, ref: ObjectRef, action: ResourceAction) => call<ObjectRef | null>(K8S.ACTION, id, ref, action),
@@ -205,6 +246,11 @@ const api = {
 		startForward: (id: string, request: ForwardRequest) => call<PortForwardInfo>(K8S.FORWARD_START, id, request),
 		stopForward: (forwardId: string) => call<void>(K8S.FORWARD_STOP, forwardId),
 		openForward: (forwardId: string) => call<void>(K8S.FORWARD_OPEN, forwardId),
+		forwardProfiles: () => call<ForwardProfile[]>(FORWARDS.PROFILES),
+		saveForwardProfile: (input: ForwardProfileInput) => call<ForwardProfile[]>(FORWARDS.PROFILE_SAVE, input),
+		deleteForwardProfile: (profileId: string) => call<ForwardProfile[]>(FORWARDS.PROFILE_DELETE, profileId),
+		startForwardProfile: (profileId: string) => call<ProfileStart>(FORWARDS.PROFILE_START, profileId),
+		stopForwardProfile: (profileId: string) => call<void>(FORWARDS.PROFILE_STOP, profileId),
 		onForwards: (listener: (list: PortForwardInfo[]) => void) => on<PortForwardInfo[]>(K8S.FORWARD_CHANGED, listener),
 	},
 };

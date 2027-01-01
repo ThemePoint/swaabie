@@ -1,14 +1,23 @@
 <script setup lang="ts">
 	import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { Maximize, Minus, Plus } from 'lucide-vue-next';
+	import { Maximize, Minus, Plus, Shield, ShieldBan } from 'lucide-vue-next';
 	import type { GraphEdge, GraphNode, GraphRow } from '../../../shared/insights';
 	import type { ObjectRef } from '../../../shared/k8s';
+	import type { NetworkMarks } from '../../../shared/netpol';
 	import { iconOf, TONE_DOT, TONE_TEXT } from '../../resourceInfo';
 	import { CARD_WIDTH, cardsOf, layout, pathOf, ROWS_SHOWN, shownRows, type Box, type Direction } from './layout';
 
 	/** Cards and lines on a surface that can be moved and zoomed. */
-	const props = defineProps<{ nodes: GraphNode[]; edges: GraphEdge[]; direction: Direction; /** The object whose panel is open, or that the picture is about. */ selected?: ObjectRef | null }>();
+	const props = defineProps<{
+		nodes: GraphNode[];
+		edges: GraphEdge[];
+		direction: Direction;
+		/** What NetworkPolicies restrict, when it should show. */
+		marks?: NetworkMarks | null;
+		/** The object whose panel is open, or that the picture is about. */
+		selected?: ObjectRef | null;
+	}>();
 	const emit = defineEmits<{ select: [ref: ObjectRef]; open: [ref: ObjectRef]; menu: [event: MouseEvent, ref: ObjectRef] }>();
 	const { t } = useI18n();
 
@@ -28,19 +37,35 @@
 	const path = computed(() => (hovered.value && plan.value.boxes.has(hovered.value) ? pathOf(hovered.value, picture.value.edges) : null));
 	const dimmed = (id: string): boolean => !!path.value && !path.value.has(id);
 
+	// ---- network rules ----
+	/** Why a card is restricted; null when it is not. */
+	function restriction(n: GraphNode): string | null {
+		const mark = n.ref && props.marks?.restricted[`${n.ref.type}/${n.ref.namespace ?? ''}/${n.ref.name}`];
+		return mark ? t(`netpol.map.${mark.ingress && mark.egress ? 'both' : mark.ingress ? 'ingress' : 'egress'}`, { list: mark.policies.join(', ') }) : null;
+	}
+	const closed = computed(() => {
+		const found = new Map<string, string>();
+		for (const b of props.marks?.blocked ?? []) {
+			const key = `${b.from}>${b.to}`;
+			found.set(key, [found.get(key), t('netpol.map.blocked', { port: b.port, list: b.policies.join(', ') })].filter(Boolean).join('\n'));
+		}
+		return found;
+	});
+
 	const lines = computed(() =>
 		picture.value.edges
 			.filter(e => plan.value.boxes.has(e.from) && plan.value.boxes.has(e.to))
 			.map(e => {
+				const blocked = closed.value.get(`${e.from}>${e.to}`);
 				const [a, b] = [boxOf(e.from), boxOf(e.to)];
 				if (props.direction === 'down') {
 					const [x1, y1, x2, y2] = [a.x + a.width / 2, a.y + a.height, b.x + b.width / 2, b.y];
 					const bend = Math.max(16, (y2 - y1) / 2);
-					return { ...e, id: `${e.from}>${e.to}`, d: `M${x1},${y1} C${x1},${y1 + bend} ${x2},${y2 - bend} ${x2},${y2}` };
+					return { ...e, id: `${e.from}>${e.to}`, blocked, x: (x1 + x2) / 2, y: (y1 + y2) / 2, d: `M${x1},${y1} C${x1},${y1 + bend} ${x2},${y2 - bend} ${x2},${y2}` };
 				}
 				const [x1, y1, x2, y2] = [a.x + a.width, a.y + a.height / 2, b.x, b.y + b.height / 2];
 				const bend = Math.max(20, (x2 - x1) / 2);
-				return { ...e, id: `${e.from}>${e.to}`, d: `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}` };
+				return { ...e, id: `${e.from}>${e.to}`, blocked, x: (x1 + x2) / 2, y: (y1 + y2) / 2, d: `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}` };
 			}),
 	);
 
@@ -169,11 +194,21 @@
 					:d="l.d"
 					fill="none"
 					stroke-width="1.5"
-					:stroke-dasharray="l.broken ? '4 3' : undefined"
+					:stroke-dasharray="l.broken || l.blocked ? '4 3' : undefined"
 					class="transition-opacity"
-					:class="[l.broken ? 'stroke-rose-500' : path?.has(l.from) && path.has(l.to) ? 'stroke-zinc-500' : 'stroke-zinc-300', { 'opacity-25': dimmed(l.from) || dimmed(l.to) }]"
+					:class="[l.broken || l.blocked ? 'stroke-rose-500' : path?.has(l.from) && path.has(l.to) ? 'stroke-zinc-500' : 'stroke-zinc-300', { 'opacity-25': dimmed(l.from) || dimmed(l.to) }]"
 				/>
 			</svg>
+			<span
+				v-for="l in lines.filter(x => x.blocked)"
+				:key="l.id"
+				class="absolute z-10 grid size-5 -translate-1/2 place-items-center rounded-full border border-rose-300 bg-white text-rose-600 transition-opacity"
+				:class="{ 'opacity-25': dimmed(l.from) || dimmed(l.to) }"
+				:style="{ left: `${l.x}px`, top: `${l.y}px` }"
+				:title="l.blocked"
+				data-blocked
+				><ShieldBan class="size-3"
+			/></span>
 			<button
 				v-for="r in plan.roots"
 				:key="r.namespace"
@@ -210,7 +245,7 @@
 					v-if="n.ref"
 					type="button"
 					class="flex h-[46px] w-full flex-col justify-center gap-0.5 px-2.5 text-left outline-none hover:bg-zinc-50 focus-visible:bg-zinc-100"
-					:title="title(n.ref, n.status)"
+					:title="[title(n.ref, n.status), restriction(n)].filter(Boolean).join('\n')"
 					@click="emit('select', n.ref)"
 					@dblclick="emit('open', n.ref)"
 					@contextmenu.prevent="emit('menu', $event, n.ref)"
@@ -224,6 +259,7 @@
 							><span class="shrink-0">{{ n.ref.name.slice(-6) }}</span></span
 						>
 						<span v-else class="min-w-0 flex-1 truncate font-medium text-zinc-900">{{ n.ref.name }}</span>
+						<Shield v-if="restriction(n)" class="size-3 shrink-0 text-zinc-500" data-restricted />
 						<span class="size-1.5 shrink-0 rounded-full" :class="TONE_DOT[n.tone]" />
 					</span>
 					<span class="w-full truncate pl-5 text-[11px]" :class="n.missing || (n.layer === 'pods' && n.tone === 'bad') ? 'text-rose-600' : 'text-zinc-500'">{{ n.missing ? t('graph.missing') : n.status || layerName(n) }}</span>

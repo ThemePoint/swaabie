@@ -1,4 +1,6 @@
 import type { KubeObject, ObjectRef, ResourceType } from '../../../shared/k8s';
+import { modeOf, scaledBy } from '../../../shared/autoscaling';
+import { isPaused } from '../../../shared/keda';
 import { nodeInfo } from '../../../shared/providers';
 import type { Tone } from '../../resourceInfo';
 
@@ -144,8 +146,22 @@ export function factsOf(object: KubeObject, types: ResourceType[]): Fact[] {
 			add('Claim', spec.claimRef && `${spec.claimRef.namespace}/${spec.claimRef.name}`, spec.claimRef ? { link: { type: 'persistentvolumeclaims', namespace: spec.claimRef.namespace, name: spec.claimRef.name } } : {});
 			break;
 		case 'HorizontalPodAutoscaler':
-			add('Target', `${spec.scaleTargetRef?.kind} ${spec.scaleTargetRef?.name}`);
-			add('Replicas', `${status.currentReplicas ?? 0} (${spec.minReplicas ?? 1}–${spec.maxReplicas})`);
+		case 'ScaledJob':
+			add('Jobs', `${spec.minReplicaCount ?? 0}–${spec.maxReplicaCount ?? 100}`);
+			add('Paused', isPaused(object) ? 'Yes' : undefined, { tone: 'warn' });
+			break;
+		case 'VerticalPodAutoscaler':
+		case 'ScaledObject':
+			{
+				const scaled = scaledBy(object);
+				const type = scaled && typeFor(types, scaled.apiVersion, scaled.kind);
+				add('Target', scaled && `${scaled.kind} ${scaled.name}`, type ? { link: { type: type.key, namespace: object.metadata.namespace, name: scaled.name } } : {});
+			}
+			if (kind === 'VerticalPodAutoscaler') add('Mode', modeOf(object));
+			else if (kind === 'ScaledObject') {
+				add('Replicas', `${spec.minReplicaCount ?? 0}–${spec.maxReplicaCount ?? 100}`);
+				add('Paused', isPaused(object) ? 'Yes' : undefined, { tone: 'warn' });
+			} else add('Replicas', `${status.currentReplicas ?? 0} (${spec.minReplicas ?? 1}–${spec.maxReplicas})`);
 			break;
 		case 'Secret':
 			add('Type', object.type);

@@ -1,3 +1,4 @@
+import type { ScaleTarget } from './autoscaling';
 import type { Manager } from './managers';
 
 /** Everything the window asks main about a connected cluster. */
@@ -19,6 +20,7 @@ export const K8S = {
 	OBSERVABILITY: 'k8s:observability',
 	CONTENTS: 'k8s:contents',
 	EMPTY_TYPES: 'k8s:empty-types',
+	AUTOSCALING: 'k8s:autoscaling',
 	USAGE_HISTORY: 'k8s:usage-history',
 	DIAGNOSE: 'k8s:diagnose',
 	GRAPH: 'k8s:graph',
@@ -29,6 +31,10 @@ export const K8S = {
 	HELM_RELEASE: 'k8s:helm-release',
 	HELM_HISTORY: 'k8s:helm-history',
 	HELM_ROLLBACK: 'k8s:helm-rollback',
+	DATA_SAVE: 'k8s:data-save',
+	DATA_USERS: 'k8s:data-users',
+	CERTIFICATES: 'k8s:certificates',
+	CLEANUP: 'k8s:cleanup',
 	REPLACE: 'k8s:replace',
 	APPLY: 'k8s:apply',
 	ACTION: 'k8s:action',
@@ -105,6 +111,8 @@ export interface TableRow {
 	usage?: Usage;
 	/** How full a volume or its claim is, in bytes. */
 	fill?: Fill;
+	/** What an autoscaler watches. */
+	targets?: ScaleTarget[];
 }
 export interface Fill {
 	used: number;
@@ -312,6 +320,7 @@ export type ResourceAction =
 	| { kind: 'rollback'; revision: number }
 	| { kind: 'cordon'; on: boolean }
 	| { kind: 'suspend'; on: boolean }
+	| { kind: 'pause'; on: boolean }
 	| { kind: 'trigger' };
 
 /** Remembers on a workload how many pods it had when it was scaled to 0. */
@@ -415,6 +424,8 @@ export interface PortForwardInfo {
 	localPort: number;
 	/** The pod traffic goes to right now. */
 	pod: string;
+	/** `waiting`: that pod is gone or not ready, and there is no other one yet. */
+	state: 'ready' | 'waiting';
 	error?: string;
 }
 

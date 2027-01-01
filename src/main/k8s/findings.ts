@@ -2,6 +2,7 @@ import { X509Certificate } from 'node:crypto';
 import { DEFAULT_ENVIRONMENTS } from '../../shared/ipc';
 import { isSystemNamespace, selects, type Finding, type FindingCheck, type FindingLevel, type FindingsReport, type UsageFindings } from '../../shared/findings';
 import { parseQuantity, type KubeObject, type ObjectRef } from '../../shared/k8s';
+import { collisionsOf, controls, modeOf, scaledBy, VPA } from '../../shared/autoscaling';
 import { nodeInfo } from '../../shared/providers';
 import { googleCluster, googlePeaks } from '../clusters/googleUsage';
 import { getVaultData } from '../storage/vaultStore';
@@ -31,6 +32,7 @@ const TYPES = {
 	jobs: 'jobs.batch',
 	cronjobs: 'cronjobs.batch',
 	autoscalers: 'horizontalpodautoscalers.autoscaling',
+	verticals: VPA,
 	budgets: 'poddisruptionbudgets.policy',
 	policies: 'networkpolicies.networking.k8s.io',
 	ciliumPolicies: 'ciliumnetworkpolicies.cilium.io',
@@ -73,6 +75,7 @@ interface Workload {
 	/** How many it is meant to have; null where that is not a fixed number. */
 	replicas: number | null;
 	autoscaler?: KubeObject;
+	vertical?: KubeObject;
 }
 
 const refOf = (type: string, o: KubeObject): ObjectRef => ({ type, ...(o.metadata.namespace ? { namespace: o.metadata.namespace } : {}), name: o.metadata.name });
@@ -132,6 +135,11 @@ function workloadsOf(s: Snapshot): Workload[] {
 		const type = target?.kind === 'Deployment' ? 'deployments.apps' : target?.kind === 'StatefulSet' ? 'statefulsets.apps' : '';
 		const workload = known.get(`${type}/${hpa.metadata.namespace}/${target?.name}`);
 		if (workload) workload.autoscaler = hpa;
+	}
+	for (const vpa of s.verticals ?? []) {
+		const target = scaledBy(vpa);
+		const workload = known.get(`${CONTROLLERS[target?.kind ?? '']}/${vpa.metadata.namespace}/${target?.name}`);
+		if (workload) workload.vertical = vpa;
 	}
 	return [...known.values()];
 }
@@ -418,6 +426,17 @@ export async function findings(id: string): Promise<FindingsReport> {
 	const environment = clusterOf(id).environment;
 	const important = [...(getVaultData().environments ?? []), ...DEFAULT_ENVIRONMENTS].find(e => e.id === environment)?.confirm === true;
 	problems(out, snapshot);
+	for (const w of workloads) {
+		const both =
+			w.vertical && w.autoscaler
+				? collisionsOf(
+						w.vertical,
+						w.autoscaler,
+						mainContainers(w).map(c => c.name),
+					)
+				: [];
+		if (both.length) out.add('autoscalersCollide', 'medium', w.ref, both.map(r => (r === 'cpu' ? 'CPU' : 'RAM')).join(', '));
+	}
 	access(out, snapshot);
 	for (const w of workloads) workloadSecurity(out, w);
 	network(out, snapshot, workloads);
@@ -456,6 +475,8 @@ export async function usageFindings(id: string): Promise<UsageFindings> {
 		const w = byKey.get(`${CONTROLLERS[p.kind]}/${p.namespace}/${p.name}`);
 		const container = w && mainContainers(w).find(c => c.name === p.container);
 		// What is new has not shown yet how much it needs.
+		// Nor does it help to change what a vertical autoscaler sets anyway.
+		if (w?.vertical && modeOf(w.vertical) !== 'Off' && controls(w.vertical, p.container, p.resource)) continue;
 		if (!w || !container || Date.now() - Date.parse(w.object.metadata.creationTimestamp) < 2 * DAY) continue;
 		const limit = parseQuantity(container.resources?.limits?.[p.resource]);
 		if (p.resource === 'memory' && limit && p.peak >= limit * 0.9) out.add('memoryNearLimit', 'medium', w.ref, [named(w, [container]), `${Math.round((p.peak / limit) * 100)} %`].filter(Boolean).join(' · '));

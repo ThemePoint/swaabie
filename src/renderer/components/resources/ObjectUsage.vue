@@ -1,19 +1,24 @@
 <script setup lang="ts">
-	import { computed } from 'vue';
+	import { computed, shallowRef } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import type { Cluster } from '../../../shared/ipc';
 	import type { ObjectRef, ObjectStats, ObjectUsage, Termination, UsagePoint, UsageRow } from '../../../shared/k8s';
+	import { SCALED, type AutoscalingReport, type ScaleTrigger } from '../../../shared/autoscaling';
+	import { includes } from '../../../shared/k8s';
 	import { CircleAlert, Lightbulb, TriangleAlert } from 'lucide-vue-next';
 	import UsageBar from './UsageBar.vue';
 	import UsageTiles, { type Tile } from './UsageTiles.vue';
 	import CourseCharts, { type CourseChart } from './CourseCharts.vue';
 	import VolumeList from './VolumeList.vue';
+	import { useClusters } from '../../composables/useClusters';
+	import { usePolling } from '../../composables/usePolling';
+	import { targetName } from '../../scaleTargets';
 	import { useCourse } from '../../composables/useCourse';
 	import { now } from '../../composables/useNow';
 	import { openObject } from '../../composables/useResourceActions';
 	import { averageOf, type UsageSample } from '../../composables/useUsage';
-	import { formatAge, formatCpu, formatMemory, formatPercent, formatRate } from '../../format';
-	import { fillLevel, levelOf, scalingsOf, type Bound, type Level } from '../../usageLevels';
+	import { formatAge, formatCpu, formatDateTime, formatMemory, formatPercent, formatRate } from '../../format';
+	import { fillLevel, levelOf, scalingsOf, type Bound, type Level, type Mark } from '../../usageLevels';
 
 	/** What can be measured about an object, now and over time: CPU, memory, pods, network, disks and restarts. */
 	const props = defineProps<{ cluster: Cluster; target: ObjectRef; usage: ObjectUsage | null; stats: ObjectStats | null; history: UsageSample[]; loaded: boolean; visible: boolean; error: string | null }>();
@@ -205,11 +210,35 @@
 		];
 	});
 	const scalingCount = computed(() => t('usage.scalings', { n: scalings.value.length }, scalings.value.length));
+	// ---- what autoscalers aim at, and when they acted ----
+	const { statusOf } = useClusters();
+	const scaling = shallowRef<AutoscalingReport | null>(null);
+	usePolling(
+		async () => void (scaling.value = await window.api.k8s.autoscaling(props.cluster.id, { ...props.target }).catch(() => scaling.value)),
+		() => props.visible && includes(SCALED, props.target.type) && statusOf(props.cluster.id) === 'connected',
+		15_000,
+	);
+	const scaledAt = (key: Measure): Bound[] => {
+		const wanted = scaling.value?.hpa?.targets.find(x => x.name === key);
+		const request = average.value?.[`${key}Request`];
+		const value = !wanted ? null : wanted.unit !== 'percent' ? wanted.target : request ? (request * wanted.target) / 100 : null;
+		const advice = (scaling.value?.vpa?.advice ?? []).filter(a => a.resource === key).reduce((n, a) => n + a.target, 0);
+		return [...(value ? [{ key: 'target' as const, name: 'HPA', value }] : []), ...(advice ? [{ key: 'advice' as const, name: 'VPA', value: advice }] : [])];
+	};
+	function triggerText(x: ScaleTrigger): string {
+		if (x.by === 'vpa') return t(`autoscaling.triggers.${x.why === 'resized' ? 'resized' : 'evicted'}`, { pod: x.pod ?? '' });
+		const size = x.size ?? '?';
+		if (x.by === 'keda') return t(`autoscaling.triggers.${x.why === 'stopped' ? 'stopped' : x.metric ? 'startedBy' : 'started'}`, { from: x.from ?? '?', size, metric: x.metric ?? '' });
+		if (x.why === 'above' && x.metric) return t('autoscaling.triggers.above', { size, metric: targetName({ name: x.metric, unit: 'number', current: null, target: 0 }) });
+		return x.why === 'below' || x.why === 'min' || x.why === 'max' ? t(`autoscaling.triggers.${x.why}`, { size }) : `HPA: ${x.message}`;
+	}
+	const marks = computed<Mark[]>(() => (scaling.value?.triggers ?? []).map(x => ({ at: x.at, text: triggerText(x) })));
+
 	const perPod = (label: string): string => (props.usage?.replicas ? `${label} ${t('usage.perPod')}` : label);
 
 	const charts = computed<CourseChart[]>(() => [
-		{ key: 'cpu', label: perPod('CPU'), format: formatCpu, bounds: cpuBounds.value },
-		{ key: 'memory', label: perPod(t('clusterPage.memory')), format: formatMemory, bounds: memoryBounds.value },
+		{ key: 'cpu', label: perPod('CPU'), format: formatCpu, bounds: [...cpuBounds.value, ...scaledAt('cpu')] },
+		{ key: 'memory', label: perPod(t('clusterPage.memory')), format: formatMemory, bounds: [...memoryBounds.value, ...scaledAt('memory')] },
 		...(props.usage?.replicas ? [{ key: 'pods' as const, label: 'Pods', format: String, bounds: podBounds.value, stepped: true, scalings: scalings.value, summary: scalings.value.length ? scalingCount.value : t('usage.notScaled') }] : []),
 		{ key: 'received', label: t('usage.networkIn'), format: formatRate },
 		{ key: 'sent', label: t('usage.networkOut'), format: formatRate },
@@ -248,7 +277,18 @@
 
 			<p v-if="stats?.error" class="-mt-4 text-[11px] text-zinc-500" data-selectable>{{ t('usage.noKubelet', { error: stats.error }) }}</p>
 
-			<CourseCharts v-if="hasCourse" :course="course" :charts="charts" />
+			<CourseCharts v-if="hasCourse" :course="course" :charts="charts" :marks="marks" />
+
+			<section v-if="scaling?.hpa || scaling?.vpa || scaling?.keda">
+				<h3 class="section-title">{{ t('autoscaling.triggers.title') }}</h3>
+				<p v-if="!marks.length" class="text-zinc-500">{{ t('autoscaling.triggers.none') }}</p>
+				<ul v-else class="divide-y divide-zinc-100 rounded-lg border border-zinc-200" data-selectable>
+					<li v-for="m in marks" :key="`${m.at}${m.text}`" class="flex items-center gap-3 px-3 py-2">
+						<span class="min-w-0 flex-1 break-words text-zinc-900">{{ m.text }}</span>
+						<span class="shrink-0 text-zinc-500 tabular-nums" :title="formatDateTime(new Date(m.at).toISOString())">{{ formatAge(new Date(m.at).toISOString(), now) }}</span>
+					</li>
+				</ul>
+			</section>
 
 			<section v-if="stats?.volumes.length && !isVolume">
 				<h3 class="section-title"

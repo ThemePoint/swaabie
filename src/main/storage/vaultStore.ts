@@ -65,6 +65,14 @@ export function normalize(data: VaultData): VaultData {
 		clusters,
 		secrets: Object.fromEntries(Object.entries(data.secrets).filter(([key]) => !key.startsWith('cluster:') || clusterIds.has(key.split(':')[1]))),
 		openTabs: data.openTabs.filter(t => clusterIds.has(t.clusterId)),
+		views: unique(data.views).map(v => (v.scope.kind === 'clusters' ? { ...v, scope: { kind: 'clusters' as const, ids: v.scope.ids.filter(x => clusterIds.has(x)) } } : v)),
+		...(data.forwardProfiles
+			? {
+					forwardProfiles: unique(data.forwardProfiles)
+						.map(p => ({ ...p, forwards: p.forwards.filter(f => clusterIds.has(f.clusterId)) }))
+						.filter(p => p.forwards.length),
+				}
+			: {}),
 		...(data.preferences ? { preferences: data.preferences } : {}),
 		...(data.copilot ? { copilot: data.copilot } : {}),
 		...(data.copilotChats ? { copilotChats: normalizeCopilotChats(data.copilotChats) } : {}),

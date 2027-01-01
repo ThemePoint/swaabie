@@ -35,6 +35,8 @@ export const IPC = {
 	LOGS_OPEN_FILE: 'logs:open-file',
 	TABS_GET: 'tabs:get',
 	TABS_SAVE: 'tabs:save',
+	VIEWS_GET: 'views:get',
+	VIEWS_SAVE: 'views:save',
 	CLUSTERS_LIST: 'clusters:list',
 	CLUSTER_CREATE: 'clusters:create',
 	CLUSTER_UPDATE: 'clusters:update',

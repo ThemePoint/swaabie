@@ -216,7 +216,7 @@ export interface SearchResult {
 // ---- access ----
 
 /** What Swaabie can do with an object, where the cluster may say no. */
-export const GUARDED = ['logs', 'shell', 'forward', 'scale', 'restart', 'trigger', 'suspend', 'cordon', 'drain', 'delete', 'save', 'rollback'] as const;
+export const GUARDED = ['logs', 'shell', 'forward', 'scale', 'restart', 'trigger', 'suspend', 'pause', 'cordon', 'drain', 'delete', 'save', 'rollback'] as const;
 export type GuardedAction = (typeof GUARDED)[number];
 /** False only where the cluster said no; what is not known is left out. */
 export type Permissions = Partial<Record<GuardedAction, boolean>>;

@@ -1,10 +1,14 @@
 <script setup lang="ts">
 	import { computed, ref, shallowRef } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { AlignLeft, ChevronRight, Copy, Eye, EyeOff, Plug, SquareTerminal } from 'lucide-vue-next';
+	import { AlignLeft, ChevronRight, FolderOpen, Plug, SquareTerminal } from 'lucide-vue-next';
 	import type { Cluster } from '../../../shared/ipc';
 	import { includes, POD_OWNERS, selectorOf, type KubeObject, type ObjectRef, type ResourceTable, type TableRow } from '../../../shared/k8s';
+	import { SCALED, shareOf, targetsOf } from '../../../shared/autoscaling';
+	import { SCALED_JOB } from '../../../shared/keda';
 	import { managerOf } from '../../../shared/managers';
+	import AutoscalingInfo from './AutoscalingInfo.vue';
+	import ConditionList from './ConditionList.vue';
 	import DiagnosisBox from './DiagnosisBox.vue';
 	import NamespaceContents from './NamespaceContents.vue';
 	import BrandMark from '../ui/BrandMark.vue';
@@ -12,12 +16,13 @@
 	import { useClusters } from '../../composables/useClusters';
 	import { HELM_RELEASES } from '../../../shared/insights';
 	import { may, titleOf } from '../../composables/useAccess';
-	import { copyToClipboard } from '../../composables/useClipboard';
 	import { usePolling } from '../../composables/usePolling';
-	import { forwardDialog, openLogs, openObject, openShell } from '../../composables/useResourceActions';
+	import { forwardDialog, openFiles, openLogs, openObject, openShell } from '../../composables/useResourceActions';
 	import { now } from '../../composables/useNow';
-	import { formatAge, formatDateTime, formatBytes } from '../../format';
+	import { formatAge, formatDateTime } from '../../format';
 	import { rowTone, TONE_DOT, TONE_TEXT } from '../../resourceInfo';
+	import { isOver, targetName, targetText } from '../../scaleTargets';
+	import { LEVEL_BAR, LEVEL_TEXT } from '../../usageLevels';
 
 	const props = defineProps<{ cluster: Cluster; target: ObjectRef; object: KubeObject; visible: boolean }>();
 	const { t } = useI18n();
@@ -34,20 +39,9 @@
 	});
 	const containers = computed(() => containersOf(props.object));
 	const ports = computed(() => (props.object.kind === 'Service' ? portsOf(props.object) : []));
+	const targets = computed(() => (props.object.kind === 'HorizontalPodAutoscaler' ? targetsOf(props.object) : []));
 	const DIAGNOSED = ['pods', 'deployments.apps', 'statefulsets.apps', 'daemonsets.apps', 'replicasets.apps', 'jobs.batch', 'persistentvolumeclaims'];
 	const isPod = computed(() => props.target.type === 'pods');
-
-	interface Condition {
-		type: string;
-		status: string;
-		reason?: string;
-		message?: string;
-		lastTransitionTime?: string;
-	}
-	const conditions = computed<Condition[]>(() => (Array.isArray(props.object.status?.conditions) ? props.object.status.conditions : []));
-	/** Conditions that are fine when they are false. */
-	const NEGATIVE = /Pressure|Unavailable|Failure|Failed|Stalled|Degraded|Disrupt/;
-	const conditionOk = (c: Condition): boolean => (NEGATIVE.test(c.type) ? c.status === 'False' : c.status === 'True');
 
 	// ---- the pods behind a workload, a service or on a node ----
 	const podSelector = computed<{ labelSelector?: string; fieldSelector?: string } | null>(() => {
@@ -66,37 +60,6 @@
 	);
 	const podCell = (row: TableRow, name: string): string => String(row.cells[pods.value?.columns.findIndex(c => c.name === name) ?? -1] ?? '');
 	const podTone = (row: TableRow) => rowTone('pods', row, pods.value?.columns ?? []) ?? 'idle';
-
-	// ---- ConfigMap and Secret ----
-	const revealed = ref<Set<string>>(new Set());
-	function toggle(key: string): void {
-		const next = new Set(revealed.value);
-		if (!next.delete(key)) next.add(key);
-		revealed.value = next;
-	}
-	interface DataEntry {
-		key: string;
-		/** null: binary. */
-		value: string | null;
-		bytes: number;
-		secret: boolean;
-	}
-	function decode(value: string): { value: string | null; bytes: number } {
-		const bytes = Uint8Array.from(atob(value), c => c.charCodeAt(0));
-		try {
-			return { value: new TextDecoder('utf-8', { fatal: true }).decode(bytes), bytes: bytes.length };
-		} catch {
-			return { value: null, bytes: bytes.length };
-		}
-	}
-	const data = computed<DataEntry[]>(() => {
-		const { kind } = props.object;
-		if (kind !== 'ConfigMap' && kind !== 'Secret') return [];
-		const secret = kind === 'Secret';
-		const plain = Object.entries((props.object.data ?? {}) as Record<string, string>).map(([key, value]): DataEntry => (secret ? { key, ...decode(value), secret } : { key, value, bytes: new Blob([value]).size, secret }));
-		const binary = Object.entries((props.object.binaryData ?? {}) as Record<string, string>).map(([key, value]): DataEntry => ({ key, value: null, bytes: decode(value).bytes, secret }));
-		return [...plain, ...binary];
-	});
 
 	interface Rule {
 		host: string;
@@ -172,25 +135,20 @@
 
 		<NamespaceContents v-if="target.type === 'namespaces'" :cluster="cluster" :namespace="target.name" :visible="visible" />
 
-		<section v-if="data.length">
-			<h3 class="section-title">{{ t('object.data') }}</h3>
-			<ul class="divide-y divide-zinc-100 rounded-lg border border-zinc-200">
-				<li v-for="d in data" :key="d.key" class="px-3 py-2">
-					<div class="flex h-6 items-center gap-2">
-						<span class="min-w-0 truncate font-mono font-medium text-zinc-900" data-selectable>{{ d.key }}</span>
-						<span class="text-[11px] text-zinc-400 tabular-nums">{{ formatBytes(d.bytes) }}</span>
-						<span class="ml-auto" />
-						<button v-if="d.secret && d.value !== null" type="button" class="icon-button" :title="t(revealed.has(d.key) ? 'object.hide' : 'object.reveal')" @click="toggle(d.key)"
-							><component :is="revealed.has(d.key) ? EyeOff : Eye" class="size-3.5"
-						/></button>
-						<button v-if="d.value !== null" type="button" class="icon-button" :title="t('common.copy')" @click="copyToClipboard(d.value)"><Copy class="size-3.5" /></button>
-					</div>
-					<p v-if="d.value === null" class="text-zinc-400">{{ t('object.binary') }}</p>
-					<p v-else-if="d.secret && !revealed.has(d.key)" class="font-mono text-zinc-400">••••••••</p>
-					<pre v-else class="max-h-64 overflow-auto font-mono text-[11px] leading-relaxed break-all whitespace-pre-wrap text-zinc-700" data-selectable>{{ d.value }}</pre>
+		<section v-if="targets.length">
+			<h3 class="section-title">{{ t('object.targets') }}</h3>
+			<ul data-selectable>
+				<li v-for="(m, i) in targets" :key="i" class="list-row">
+					<span class="w-40 shrink-0 truncate text-zinc-800" :title="targetName(m)">{{ targetName(m) }}</span>
+					<span class="h-1.5 min-w-6 flex-1 rounded-full bg-zinc-200" aria-hidden="true">
+						<span v-if="m.current" class="block h-full min-w-1 rounded-full" :class="LEVEL_BAR[isOver(m) ? 'warn' : 'ok']" :style="{ width: `${Math.min(100, (shareOf(m) ?? 0) * 100)}%` }" />
+					</span>
+					<span class="w-28 shrink-0 text-right whitespace-nowrap tabular-nums" :class="m.current === null ? 'text-zinc-400' : LEVEL_TEXT[isOver(m) ? 'warn' : 'ok']">{{ targetText(m) }}</span>
 				</li>
 			</ul>
 		</section>
+
+		<AutoscalingInfo v-if="includes(SCALED, target.type) || target.type === SCALED_JOB" :cluster="cluster" :target="target" :object="object" :visible="visible" />
 
 		<section v-if="ports.length">
 			<h3 class="section-title">Ports</h3>
@@ -251,6 +209,15 @@
 								@click="openShell(cluster, target, c.name)"
 								><SquareTerminal class="size-3.5"
 							/></button>
+							<button
+								v-if="c.state === 'Running'"
+								type="button"
+								class="icon-button"
+								:title="titleOf(cluster.id, target, 'shell', t('actions.files'))"
+								:disabled="!may(cluster.id, target, 'shell')"
+								@click="openFiles(cluster, target, c.name, true)"
+								><FolderOpen class="size-3.5"
+							/></button>
 						</template>
 					</div>
 					<p class="font-mono text-[11px] break-all text-zinc-500" data-selectable>{{ c.image }}</p>
@@ -282,23 +249,7 @@
 			</ul>
 		</section>
 
-		<section v-if="conditions.length">
-			<h3 class="section-title">{{ t('object.conditions') }}</h3>
-			<ul data-selectable>
-				<li v-for="c in conditions" :key="c.type" class="flex gap-3 rounded px-1 py-1.5">
-					<span class="mt-1.5 size-1.5 shrink-0 rounded-full" :class="conditionOk(c) ? 'bg-emerald-500' : 'bg-amber-500'" />
-					<div class="min-w-0 flex-1">
-						<div class="flex gap-2">
-							<span class="text-zinc-800">{{ c.type }}</span>
-							<span class="text-zinc-500">{{ c.status }}</span>
-							<span v-if="c.reason" class="min-w-0 truncate text-zinc-500">{{ c.reason }}</span>
-							<span class="ml-auto shrink-0 text-zinc-400 tabular-nums">{{ c.lastTransitionTime ? formatAge(c.lastTransitionTime, now) : '' }}</span>
-						</div>
-						<p v-if="c.message && !conditionOk(c)" class="mt-0.5 break-words text-zinc-500">{{ c.message }}</p>
-					</div>
-				</li>
-			</ul>
-		</section>
+		<ConditionList :object="object" />
 
 		<section v-if="labels.length">
 			<h3 class="section-title">Labels</h3>

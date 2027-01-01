@@ -128,7 +128,6 @@ export const insightsEn = {
 		count: '1 result | {n} results',
 		first: 'the first {n}',
 		searching: 'Searching …',
-		notConnected: 'Not connected, so not searched',
 		noClusters: 'No cluster is connected yet.',
 		failed: 'One kind could not be read | {n} kinds could not be read',
 		inAll: 'Search all clusters',

@@ -20,6 +20,7 @@ const DEFAULT_VAULT: VaultData = {
 	clusters: [],
 	secrets: {},
 	openTabs: [],
+	views: [],
 };
 
 /**

@@ -4,6 +4,7 @@
 	import { ChevronDown, ChevronRight, Eye, EyeOff, Filter, Import, Plus, Search, Star, X } from 'lucide-vue-next';
 	import type { CategoryColor } from '../../../shared/ipc';
 	import CategoryDot from '../ui/CategoryDot.vue';
+	import ExplorerViews from '../views/ExplorerViews.vue';
 	import ClusterTreeItem from './ClusterTreeItem.vue';
 	import { onTreeKeydown } from './treeKeyboard';
 	import { useClusters, type CategoryFilter } from '../../composables/useClusters';
@@ -128,7 +129,8 @@
 			</button>
 		</nav>
 
-		<div class="mt-2 flex shrink-0 items-center justify-between px-5 pt-2 pb-1">
+		<ExplorerViews class="mt-2" />
+		<div class="flex shrink-0 items-center justify-between px-5 pt-2 pb-1">
 			<span class="text-xs font-medium text-zinc-500">{{ t('explorer.clusters') }}</span>
 			<div class="flex min-w-0 items-center gap-0.5">
 				<button type="button" :title="t(showEmpty ? 'explorer.hideEmpty' : 'explorer.showEmpty')" class="grid size-5 place-items-center rounded text-zinc-400 hover:bg-zinc-200 hover:text-zinc-800" @click="showEmpty = !showEmpty">

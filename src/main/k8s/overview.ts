@@ -4,7 +4,7 @@ import { readEvents, usageOf } from './resources';
 import { sessionOf, type KubeSession } from './sessions';
 
 const PAGE = 500;
-const MAX_ITEMS = 10_000;
+export const MAX_ITEMS = 10_000;
 const RESTARTS_WARN = 5;
 /** A pod may take a moment to start before it counts as stuck. */
 const PENDING_GRACE_MS = 2 * 60_000;

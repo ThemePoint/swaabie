@@ -2,8 +2,11 @@
 	import { computed, onBeforeUnmount, ref, watch } from 'vue';
 	import { ArrowLeftRight, ChevronRight, Fingerprint, UserPlus } from 'lucide-vue-next';
 	import { useI18n } from 'vue-i18n';
+	import { cleanError } from '../../errors';
 	import PasswordInput from './PasswordInput.vue';
 	import AccountAvatar from '../ui/AccountAvatar.vue';
+	import UiCheckbox from '../ui/UiCheckbox.vue';
+	import { showToast } from '../../composables/useToast';
 	import { useSession } from '../../composables/useSession';
 
 	const { t } = useI18n();
@@ -34,6 +37,18 @@
 	// Touch ID: offered when this account turned it on; the prompt opens once by itself per account.
 	const touchId = ref<boolean>(false);
 	const touchIdBusy = ref<boolean>(false);
+	/** This Mac can, but the account has not turned it on: the next unlock with the password may do it. */
+	const canTurnOn = ref<boolean>(false);
+	const turnOn = ref<boolean>(false);
+	async function turnOnTouchId(secret: string): Promise<void> {
+		try {
+			const result = await window.api.session.touchId.enable(secret, t('security.touchId.enableReason'));
+			if (result.ok) showToast(t('security.touchId.enabled'), 'success', 2500);
+			else showToast(t('security.touchId.cancelled'), 'error');
+		} catch (err) {
+			showToast(cleanError(err), 'error', 7000);
+		}
+	}
 	const prompted = new Set<string>();
 	async function useTouchId(): Promise<void> {
 		if (touchIdBusy.value || !accountId.value) return;
@@ -52,11 +67,12 @@
 	watch(
 		accountId,
 		async id => {
-			touchId.value = false;
+			touchId.value = canTurnOn.value = turnOn.value = false;
 			if (!id) return;
 			const status = await window.api.session.touchId.status(id).catch(() => null);
 			if (id !== accountId.value) return;
 			touchId.value = !!status?.enabled;
+			canTurnOn.value = !!status?.available && !status.enabled;
 			if (touchId.value && !prompted.has(id) && document.hasFocus()) {
 				prompted.add(id);
 				void useTouchId();
@@ -69,8 +85,10 @@
 		if (!password.value || busy.value || waitSeconds.value > 0) return;
 		busy.value = true;
 		error.value = null;
+		const wanted = canTurnOn.value && turnOn.value;
 		try {
 			const result = await unlock(accountId.value, password.value);
+			if (result.ok && wanted) void turnOnTouchId(password.value);
 			if (!result.ok) {
 				error.value = result.reason;
 				waitUntil.value = Date.now() + (result.retryAfterMs ?? 0);
@@ -118,6 +136,7 @@
 				<p v-else-if="error && error !== 'tooManyAttempts'" class="mt-1.5 text-xs text-rose-600">{{ error }}</p>
 			</div>
 
+			<div v-if="canTurnOn" class="-mt-1 flex cursor-pointer items-center gap-2 text-zinc-600" @click="turnOn = !turnOn"><UiCheckbox v-model="turnOn" :label="t('security.touchId.next')" />{{ t('security.touchId.next') }}</div>
 			<button type="submit" class="h-10 rounded-lg bg-zinc-900 font-medium text-white hover:bg-zinc-800 disabled:opacity-40" :disabled="!password || busy || waitSeconds > 0">
 				{{ busy ? t('auth.unlocking') : t('auth.unlock') }}
 			</button>

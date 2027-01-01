@@ -4,10 +4,19 @@
 	import { AlignLeft, Ellipsis, Loader2, Maximize2, Plug, RefreshCw, RotateCw, Scaling, SquareTerminal, X } from 'lucide-vue-next';
 	import type { Cluster } from '../../../shared/ipc';
 	import { includes, POD_OWNERS, RESTARTABLE, SCALABLE, VERSIONED, type KubeEvent, type KubeObject, type ObjectRef } from '../../../shared/k8s';
+	import { HPA, scaledBy, VPA } from '../../../shared/autoscaling';
+	import { isPaused, SCALED_OBJECT } from '../../../shared/keda';
 	import { GRAPHED, type GuardedAction } from '../../../shared/insights';
+	import { NETWORKED } from '../../../shared/netpol';
+	import FilesPanel from '../files/FilesPanel.vue';
+	import VolumeFiles from '../files/VolumeFiles.vue';
+	import NetworkPanel from '../network/NetworkPanel.vue';
 	import RelationsPanel from '../graph/RelationsPanel.vue';
+	import DataPanel from './DataPanel.vue';
 	import ObjectOverview from './ObjectOverview.vue';
 	import ObjectUsage from './ObjectUsage.vue';
+	import ScalerUsage from './ScalerUsage.vue';
+	import { typeFor } from './objectFacts';
 	import RolloutHistory from './RolloutHistory.vue';
 	import LogsPage from '../streams/LogsPage.vue';
 	import NotConnected from '../workspace/NotConnected.vue';
@@ -18,7 +27,7 @@
 	import { useContextMenu } from '../../composables/useContextMenu';
 	import { isProtected } from '../../composables/useEnvironments';
 	import { usePolling } from '../../composables/usePolling';
-	import { actionItems, changes, forwardDialog, openLogs, openObject, openShell, runAction, runItem, scaleDialog } from '../../composables/useResourceActions';
+	import { actionItems, changes, forwardDialog, openLogs, openObject, openShell, runAction, runItem, scaleDialog, wantedSection } from '../../composables/useResourceActions';
 	import { showToast } from '../../composables/useToast';
 	import { setUnsaved } from '../../composables/useUnsaved';
 	import { useUsage } from '../../composables/useUsage';
@@ -44,7 +53,9 @@
 
 	const connected = computed(() => statusOf(props.cluster.id) === 'connected');
 	const kind = computed(() => object.value?.kind ?? sessions.get(props.cluster.id)?.types.find(x => x.key === props.target.type)?.kind ?? props.target.type);
-	const section = ref<'overview' | 'graph' | 'logs' | 'usage' | 'rollouts' | 'yaml' | 'events'>('overview');
+	const isData = computed(() => props.target.type === 'configmaps' || props.target.type === 'secrets');
+	// Their values are what one opens them for.
+	const section = ref<'overview' | 'data' | 'graph' | 'network' | 'files' | 'logs' | 'usage' | 'rollouts' | 'yaml' | 'events'>(isData.value ? 'data' : 'overview');
 
 	const object = shallowRef<KubeObject | null>(null);
 	const events = shallowRef<KubeEvent[] | null>(null);
@@ -54,7 +65,9 @@
 	const text = ref<string>('');
 	const original = ref<string>('');
 	const dirty = computed(() => text.value !== original.value);
-	watch(dirty, on => setUnsaved(props.tabKey, on ? props.target.name : null));
+	/** Keys changed in the form, which the YAML does not know of until they are saved. */
+	const dataDirty = ref<boolean>(false);
+	watch([dirty, dataDirty], on => setUnsaved(props.tabKey, on.some(Boolean) ? props.target.name : null));
 	onBeforeUnmount(() => setUnsaved(props.tabKey, null));
 	/** The object changed in the cluster while it was being edited here. */
 	const outdated = ref<boolean>(false);
@@ -125,6 +138,11 @@
 	usePolling(load, () => connected.value && props.visible);
 	watch([section, changes], () => connected.value && props.visible && void load());
 
+	function onDataSaved(saved: KubeObject, yaml: string): void {
+		object.value = saved;
+		take(yaml);
+	}
+
 	// ---- actions ----
 	const writable = computed(() => !props.cluster.readOnly);
 	watch(connected, on => on && void loadAccess(props.cluster.id, props.target.type, props.target.namespace), { immediate: true });
@@ -134,15 +152,49 @@
 	const hasPods = computed(() => props.target.type === 'pods' || includes(POD_OWNERS, props.target.type));
 
 	// ---- logs and usage: only for what has them ----
+	const hasMetrics = computed(() => !!sessions.get(props.cluster.id)?.types.some(x => x.key === 'pods.metrics.k8s.io'));
+	/** What an autoscaler looks after: its course is the one of that. */
+	const scaled = computed(() => {
+		const named = object.value && [HPA, VPA, SCALED_OBJECT].includes(props.target.type) ? scaledBy(object.value) : undefined;
+		const type = named && typeFor(sessions.get(props.cluster.id)?.types ?? [], named.apiVersion, named.kind);
+		return type ? { kind: named.kind, ref: { type: type.key, namespace: props.target.namespace, name: named.name } } : null;
+	});
 	const measured = computed(() => {
 		const source = props.target.type === 'nodes' ? 'nodes' : hasPods.value ? 'pods' : null;
 		return !!source && !!sessions.get(props.cluster.id)?.types.some(x => x.key === `${source}.metrics.k8s.io`);
 	});
+	const isClaim = computed(() => props.target.type === 'persistentvolumeclaims');
+	/** Stays once it was opened: a helper pod may belong to it. */
+	const filesOpened = ref<boolean>(false);
+	watch(section, s => s === 'files' && (filesOpened.value = true), { immediate: true });
 	const isVolume = computed(() => props.target.type === 'persistentvolumeclaims' || props.target.type === 'persistentvolumes');
-	const sections = computed(() =>
-		(['overview', 'graph', 'logs', 'usage', 'rollouts', 'yaml', 'events'] as const).filter(s =>
-			s === 'graph' ? includes(GRAPHED, props.target.type) : s === 'logs' ? hasPods.value : s === 'usage' ? measured.value || isVolume.value || section.value === 'usage' : s === 'rollouts' ? includes(VERSIONED, props.target.type) : true,
-		),
+	// In every panel: what it is, how it runs, what it was, what is around it, and the source last.
+	const SECTIONS = ['overview', 'data', 'logs', 'events', 'usage', 'rollouts', 'files', 'graph', 'network', 'yaml'] as const;
+	const sections = computed(() => {
+		const { type } = props.target;
+		const fits: Partial<Record<(typeof SECTIONS)[number], boolean>> = {
+			data: isData.value,
+			logs: hasPods.value,
+			usage: measured.value || isVolume.value || !!scaled.value || section.value === 'usage',
+			rollouts: includes(VERSIONED, type),
+			files: type === 'pods' || isClaim.value,
+			graph: includes(GRAPHED, type),
+			network: includes(NETWORKED, type),
+		};
+		return SECTIONS.filter(s => fits[s] ?? true);
+	});
+	const tabs = ref<HTMLElement | null>(null);
+	// A narrow panel does not show them all.
+	watch([section, tabs], () => tabs.value?.querySelector('[aria-current=page]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), { flush: 'post' });
+	const filesIn = ref<string | undefined>(undefined);
+	watch(
+		[wantedSection, () => props.visible],
+		([wanted, visible]) => {
+			if (!wanted || !visible || wanted.clusterId !== props.cluster.id || wanted.target.type !== props.target.type || wanted.target.namespace !== props.target.namespace || wanted.target.name !== props.target.name) return;
+			section.value = wanted.section;
+			filesIn.value = wanted.container;
+		},
+		{ immediate: true },
 	);
 	// Collected from the start, so there is a course to see once the tab is opened.
 	const {
@@ -159,7 +211,7 @@
 	);
 	async function more(event: MouseEvent): Promise<void> {
 		await accessSoon(props.cluster.id, [props.target]);
-		const items = actionItems(props.cluster, props.target, { cordoned: !!object.value?.spec?.unschedulable, suspended: !!object.value?.spec?.suspend });
+		const items = actionItems(props.cluster, props.target, { cordoned: !!object.value?.spec?.unschedulable, suspended: !!object.value?.spec?.suspend, paused: !!object.value && isPaused(object.value) });
 		await runItem(props.cluster, props.target, await showContextMenu(event, props.tab ? items.filter(i => !('id' in i) || i.id !== 'open') : items));
 	}
 </script>
@@ -197,18 +249,18 @@
 			</template>
 		</header>
 
-		<nav class="flex h-9 shrink-0 items-stretch gap-4 border-b border-zinc-200 px-4 text-xs">
+		<nav ref="tabs" class="flex h-9 shrink-0 items-stretch gap-4 overflow-x-auto overflow-y-hidden border-b border-zinc-200 px-4 text-xs [scrollbar-width:none]">
 			<button
 				v-for="s in sections"
 				:key="s"
 				type="button"
-				class="-mb-px inline-flex items-center gap-1.5 border-b-2 outline-none transition-colors focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-zinc-400"
+				class="inline-flex shrink-0 items-center gap-1.5 border-b-2 outline-none transition-colors focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-zinc-400"
 				:class="section === s ? 'border-zinc-900 text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-800'"
 				:aria-current="section === s ? 'page' : undefined"
 				@click="section = s"
 			>
 				{{ t(`object.tabs.${s}`) }}
-				<span v-if="s === 'yaml' && dirty" class="size-1.5 rounded-full bg-zinc-400" />
+				<span v-if="(s === 'yaml' && dirty) || (s === 'data' && dataDirty)" class="size-1.5 rounded-full bg-zinc-400" />
 			</button>
 		</nav>
 
@@ -220,10 +272,18 @@
 			<ObjectOverview :cluster="cluster" :target="target" :object="object" :visible="visible" />
 		</div>
 
+		<template v-else-if="section === 'data'" />
+
 		<RelationsPanel v-else-if="section === 'graph'" class="min-h-0 flex-1" :cluster="cluster" :target="target" :visible="visible" />
+
+		<NetworkPanel v-else-if="section === 'network'" class="min-h-0 flex-1" :cluster="cluster" :target="target" :visible="visible" />
+
+		<template v-else-if="section === 'files' && isClaim" />
+		<FilesPanel v-else-if="section === 'files'" class="min-h-0 flex-1" :cluster="cluster" :target="target" :object="object" :container="filesIn" />
 
 		<LogsPage v-else-if="section === 'logs'" class="min-h-0 flex-1" embedded :cluster="cluster" :target="target" :visible="visible" />
 
+		<template v-else-if="section === 'usage' && scaled" />
 		<div v-else-if="section === 'usage'" class="min-h-0 flex-1 overflow-y-auto">
 			<ObjectUsage :cluster="cluster" :target="target" :usage="usage" :stats="stats" :history="history" :visible="visible && connected" :loaded="usageLoaded" :error="usageError" />
 		</div>
@@ -263,6 +323,32 @@
 				</li>
 			</ul>
 		</div>
+		<ScalerUsage
+			v-if="scaled"
+			v-show="section === 'usage'"
+			:key="`${scaled.ref.type}/${scaled.ref.name}`"
+			class="min-h-0 flex-1"
+			:cluster="cluster"
+			:workload="scaled.ref"
+			:kind="scaled.kind"
+			:active="visible && connected"
+			:visible="visible && connected && section === 'usage'"
+			:measured="hasMetrics"
+		/>
+		<VolumeFiles v-if="object && isClaim && filesOpened" v-show="section === 'files'" class="min-h-0 flex-1" :cluster="cluster" :target="target" />
+		<!-- Stays while it holds edits, whatever else is looked at. -->
+		<DataPanel
+			v-if="object && isData && (section === 'data' || dataDirty)"
+			v-show="section === 'data'"
+			class="min-h-0 flex-1"
+			:cluster="cluster"
+			:target="target"
+			:object="object"
+			:editable="editable && connected"
+			:visible="visible && connected"
+			@dirty="dataDirty = $event"
+			@saved="onDataSaved"
+		/>
 	</div>
 </template>
 

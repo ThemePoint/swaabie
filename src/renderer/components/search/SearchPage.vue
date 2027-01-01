@@ -5,6 +5,7 @@
 	import type { Cluster } from '../../../shared/ipc';
 	import type { SearchHit } from '../../../shared/insights';
 	import ClusterBadge from '../ui/ClusterBadge.vue';
+	import OtherClusters from '../ui/OtherClusters.vue';
 	import EnvironmentBadge from '../ui/EnvironmentBadge.vue';
 	import { useClusters } from '../../composables/useClusters';
 	import { openObject } from '../../composables/useResourceActions';
@@ -15,7 +16,7 @@
 
 	/** One field over the objects of all connected clusters, by name, kind or image. */
 	const { t } = useI18n();
-	const { clusters, statusOf, connect } = useClusters();
+	const { clusters, statusOf } = useClusters();
 	const { query, answers, start, tooShort } = useSearch();
 	const { closeSettings } = useView();
 
@@ -64,12 +65,15 @@
 			/>
 			<LoaderCircle v-if="searching" class="size-3.5 animate-spin text-zinc-400" />
 			<span v-else-if="!tooShort() && connected.length" class="text-xs text-zinc-500 tabular-nums" role="status">{{ t('search.count', { n: formatCount(total) }, total) }}</span>
+			<OtherClusters v-if="connected.length" :clusters="others" />
 			<button type="button" class="grid size-7 place-items-center rounded-md text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900" :title="t('search.close')" @click="closeSettings"><X class="size-4" /></button>
 		</div>
 
 		<div class="min-h-0 flex-1 overflow-y-auto">
 			<div class="flex max-w-5xl flex-col gap-6 px-6 py-5 text-xs">
-				<p v-if="!connected.length" class="text-zinc-500">{{ t('search.noClusters') }}</p>
+				<template v-if="!connected.length"
+					><p v-if="!others.length" class="text-zinc-500">{{ t('search.noClusters') }}</p></template
+				>
 				<p v-else-if="tooShort()" class="text-zinc-500">{{ t('search.hint') }}</p>
 				<template v-else>
 					<section v-for="c in connected" :key="c.id" :data-search-cluster="c.name">
@@ -108,22 +112,7 @@
 						</template>
 					</section>
 				</template>
-				<section v-if="others.length">
-					<h2 class="mb-2 text-zinc-500">{{ t('search.notConnected') }}</h2>
-					<ul>
-						<li v-for="c in others" :key="c.id" class="flex h-8 items-center gap-2">
-							<ClusterBadge :cluster="c" />
-							<span class="truncate text-zinc-700">{{ c.name }}</span>
-							<button
-								type="button"
-								class="ml-2 font-medium text-zinc-700 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-900 disabled:no-underline disabled:opacity-50"
-								:disabled="statusOf(c.id) === 'connecting'"
-								@click="connect(c.id)"
-								>{{ t(statusOf(c.id) === 'connecting' ? 'status.connecting' : 'overview.connect') }}</button
-							>
-						</li>
-					</ul>
-				</section>
+				<OtherClusters v-if="!connected.length" :clusters="others" plain />
 			</div>
 		</div>
 	</div>

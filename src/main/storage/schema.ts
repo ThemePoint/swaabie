@@ -16,6 +16,8 @@ import {
 	type OpenTab,
 	type Preferences,
 } from '../../shared/ipc';
+import { VIEW_NAME_MAX, VIEWS_MAX, type SavedView } from '../../shared/care';
+import { PROFILE_FORWARDS_MAX, PROFILE_NAME_MAX, PROFILES_MAX, type ForwardProfile } from '../../shared/forwards';
 import { COPILOT_CHATS_MAX, COPILOT_MODEL_MAX, COPILOT_PROVIDERS, COPILOT_URL_MAX } from '../../shared/copilot';
 import { messages, type Locale } from '../../shared/i18n';
 
@@ -75,6 +77,32 @@ const openTabSchema = z.object({
 	more: z.array(z.object({ namespace: z.string().max(253).optional(), name: z.string().max(253) })).optional(),
 	id: z.string().max(100).optional(),
 }) satisfies z.ZodType<OpenTab>;
+
+export const savedViewSchema = z.object({
+	id,
+	name: z.string().trim().min(1).max(VIEW_NAME_MAX),
+	type: z.string().min(1).max(300),
+	scope: z.union([z.object({ kind: z.literal('all') }), z.object({ kind: z.enum(['category', 'environment']), id }), z.object({ kind: z.literal('clusters'), ids: z.array(id).max(500) })]),
+	namespace: z.string().regex(NAMESPACE_PATTERN).optional(),
+	filter: z.string().max(200),
+	problems: z.boolean(),
+}) satisfies z.ZodType<SavedView>;
+
+export const forwardProfileSchema = z.object({
+	id,
+	name: z.string().trim().min(1).max(PROFILE_NAME_MAX),
+	forwards: z
+		.array(
+			z.object({
+				clusterId: id,
+				ref: z.object({ type: z.string().min(1).max(300), namespace: z.string().max(253).optional(), name: z.string().min(1).max(253) }),
+				port: z.number().int().min(1).max(65535),
+				localPort: z.number().int().min(0).max(65535),
+			}),
+		)
+		.min(1)
+		.max(PROFILE_FORWARDS_MAX),
+}) satisfies z.ZodType<ForwardProfile>;
 
 // ---- config.json ----
 
@@ -140,6 +168,9 @@ export const vaultDataSchema = z.object({
 	/** Kubeconfigs with their credentials; key naming see vaultStore.secretKeys. */
 	secrets: z.record(z.string(), z.string()),
 	openTabs: z.array(openTabSchema).max(100).default([]).catch([]),
+	views: z.array(savedViewSchema).max(VIEWS_MAX).default([]).catch([]),
+	/** Port forwards that start together. */
+	forwardProfiles: z.array(forwardProfileSchema).max(PROFILES_MAX).optional().catch(undefined),
 	/** This account's preferences; a damaged value falls back to the device's. */
 	preferences: accountPreferencesSchema.optional().catch(undefined),
 	/** Copilot provider and models (the API keys are in `secrets`). */

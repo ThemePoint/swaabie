@@ -25,6 +25,10 @@
 	import UiTooltip from './components/ui/UiTooltip.vue';
 	import UiToast from './components/ui/UiToast.vue';
 	import SearchPage from './components/search/SearchPage.vue';
+	import SavedViewPage from './components/views/SavedViewPage.vue';
+	import ViewDialog from './components/views/ViewDialog.vue';
+	import CertificatesPage from './components/views/CertificatesPage.vue';
+	import { currentViewId, loadViews, savedViews, viewDialog } from './composables/useViews';
 	import { useClusters } from './composables/useClusters';
 	import { useTabs, type Tab } from './composables/useTabs';
 	import { mayDiscard } from './composables/useUnsaved';
@@ -45,6 +49,7 @@
 	const { view, clusterDialog, importDialog, applyDialog, openClusterDialog, openImportDialog, openSearch } = useView();
 	const { phase, refresh, takeSetupNext } = useSession();
 
+	const currentView = computed(() => savedViews.value.find(v => v.id === currentViewId.value));
 	// By default staging and production get a coloured frame around everything of theirs, so a wrong window is hard to miss.
 	const frameClass = computed(() => {
 		if (view.value !== 'workspace') return 'border-zinc-200';
@@ -81,7 +86,7 @@
 		palette.close();
 		if (next !== 'unlocked') return;
 		void load()
-			.then(() => loadTabs(id => !!clusterById(id)))
+			.then(() => Promise.all([loadTabs(id => !!clusterById(id)), loadViews()]))
 			.then(() => {
 				// The setup's last step can ask for the first cluster to be added or imported.
 				const setupNext = takeSetupNext();
@@ -125,6 +130,8 @@
 				<main class="mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-white shadow-xs" :class="frameClass">
 					<SettingsPage v-if="view === 'settings'" class="min-h-0 flex-1 overflow-auto" />
 					<SearchPage v-else-if="view === 'search'" class="min-h-0 flex-1" />
+					<CertificatesPage v-else-if="view === 'certificates'" class="min-h-0 flex-1" />
+					<SavedViewPage v-else-if="view === 'saved' && currentView" :key="JSON.stringify(currentView)" :view="currentView" class="min-h-0 flex-1" />
 					<!-- Hidden, not removed, behind the settings: shells and logs keep running. -->
 					<div v-show="view === 'workspace'" class="flex min-h-0 flex-1 flex-col">
 						<TabBar v-if="tabs.length" />
@@ -168,6 +175,7 @@
 			<ImportDialog v-if="importDialog" @close="importDialog = false" />
 			<ApplyDialog v-if="applyDialog && clusterById(applyDialog.clusterId)" :cluster="clusterById(applyDialog.clusterId)!" @close="applyDialog = null" />
 			<DrainDialog v-if="drainDialog" v-bind="drainDialog" @close="drainDialog = null" />
+			<ViewDialog v-if="viewDialog" v-bind="viewDialog" @close="viewDialog = null" />
 			<ScaleDialog v-if="scaleDialog" v-bind="scaleDialog" @close="scaleDialog = null" />
 			<ForwardDialog v-if="forwardDialog" v-bind="forwardDialog" @close="forwardDialog = null" />
 			<Transition name="palette">

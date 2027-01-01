@@ -2,8 +2,8 @@ import type { UsagePoint } from '../shared/k8s';
 
 /** A line a value is held against. */
 export interface Bound {
-	/** `capacity`: the end of a disk. */
-	key: 'request' | 'limit' | 'min' | 'max' | 'capacity';
+	/** `capacity`: the end of a disk. `target`, `advice`: where an autoscaler acts, and what one suggests. */
+	key: 'request' | 'limit' | 'min' | 'max' | 'capacity' | 'target' | 'advice';
 	name: string;
 	value: number;
 }
@@ -31,6 +31,11 @@ export function levelOf(value: number, bounds: Bound[]): Level {
 	return 'ok';
 }
 
+/** Something that happened, drawn through all charts. */
+export interface Mark {
+	at: number;
+	text: string;
+}
 export interface Scaling {
 	at: number;
 	from: number;
