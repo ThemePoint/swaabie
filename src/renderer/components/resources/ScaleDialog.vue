@@ -1,11 +1,13 @@
 <script setup lang="ts">
-	import { computed, onMounted, ref, shallowRef } from 'vue';
+	import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { ArrowRight, Minus, Plus } from 'lucide-vue-next';
 	import type { Cluster } from '../../../shared/ipc';
+	import { ROOM_MAX, type RoomReport } from '../../../shared/capacity';
 	import { REPLICAS_BEFORE, type ObjectRef } from '../../../shared/k8s';
 	import UiDialog from '../ui/UiDialog.vue';
 	import { runAction, runScale } from '../../composables/useResourceActions';
+	import { useNoRoom } from '../../composables/useNoRoom';
 	import { cleanError } from '../../errors';
 
 	/** One workload, or several to the same number or back to what each of them had. */
@@ -52,6 +54,30 @@
 	const valid = computed(() => changing.value.length > 0 && (back.value || (Number.isInteger(replicas.value) && replicas.value >= 0 && replicas.value <= 10_000)));
 	/** An autoscaler keeps its hands off at 0 only. */
 	const overruled = computed(() => changing.value.filter(e => e.autoscaled && next(e) > 0).length);
+
+	// ---- room on the nodes ----
+	const reasonOf = useNoRoom();
+	const room = shallowRef<RoomReport | null>(null);
+	const asks = computed(() => (valid.value ? changing.value.filter(e => next(e) > e.current).map(e => ({ ref: { ...e.target }, more: next(e) - e.current })) : []));
+	let turn = 0;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	watch(asks, list => {
+		const mine = ++turn;
+		clearTimeout(timer);
+		room.value = null;
+		if (!list.length) return;
+		timer = setTimeout(async () => {
+			// Only a hint: without the right to read nodes there is none.
+			const found = await window.api.k8s.room(props.cluster.id, list).catch(() => null);
+			if (mine === turn) room.value = found;
+		}, 250);
+	});
+	onBeforeUnmount(() => {
+		turn++;
+		clearTimeout(timer);
+	});
+	/** More than is looked through at once counts as fitting when all looked at did. */
+	const short = computed(() => (room.value?.answers ?? []).flatMap((a, i) => (a.fits < Math.min(asks.value[i]?.more ?? 0, ROOM_MAX) ? [{ ...a, more: asks.value[i].more }] : [])));
 	const hint = computed(() => {
 		if (!entries.value) return t('common.loading');
 		if (!back.value && replicas.value === 0 && changing.value.length) return t('scale.zero');
@@ -89,6 +115,13 @@
 			<p v-if="error" class="field-error">{{ error }}</p>
 			<p v-else-if="hint" class="mt-2 text-xs text-zinc-500">{{ hint }}</p>
 			<p v-if="overruled" class="mt-2 text-xs text-amber-700">{{ t('scale.autoscaled', { n: overruled }, overruled) }}</p>
+			<div v-if="short.length" class="mt-2 text-xs text-amber-700" data-short>
+				<p v-for="a in short" :key="`${a.ref.namespace}/${a.ref.name}`" class="break-words"
+					>{{ single ? '' : `${a.ref.name}: ` }}{{ a.fits ? t('capacity.fitsPart', { n: a.fits, of: a.more }) : t('capacity.fitsNone') }} {{ a.reason ? reasonOf(a.reason) : '' }}</p
+				>
+				<p v-if="room?.grows" class="mt-0.5 text-zinc-500">{{ t('capacity.grows') }}</p>
+			</div>
+			<p v-else-if="room" class="mt-2 text-xs text-zinc-500" data-room-hint>{{ single && room.answers[0].room! < ROOM_MAX ? t('capacity.roomFor', { n: room.answers[0].room }, room.answers[0].room!) : t('capacity.enough') }}</p>
 			<ul v-if="!single && entries" class="mt-4 max-h-64 divide-y divide-zinc-100 overflow-y-auto border-y border-zinc-200 text-xs">
 				<li v-for="e in entries" :key="`${e.target.namespace}/${e.target.name}`" class="flex h-8 items-center gap-2 px-1" :class="{ 'opacity-50': next(e) === e.current }">
 					<span class="min-w-0 truncate text-zinc-900" :title="`${e.target.namespace} / ${e.target.name}`"

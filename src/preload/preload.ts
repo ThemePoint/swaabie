@@ -1,3 +1,4 @@
+import type { CapacityReport, RoomAsk, RoomReport } from '../shared/capacity';
 import type { ToolsReport } from '../shared/tools';
 import type { GitopsOwner } from '../shared/gitops';
 import type { NewResources } from '../shared/resize';
@@ -238,6 +239,8 @@ const api = {
 		replace: (id: string, ref: ObjectRef, yaml: string) => call<ObjectResult>(K8S.REPLACE, id, ref, yaml),
 		apply: (id: string, yaml: string, namespace: string) => call<ApplyResult>(K8S.APPLY, id, yaml, namespace),
 		action: (id: string, ref: ObjectRef, action: ResourceAction) => call<ObjectRef | null>(K8S.ACTION, id, ref, action),
+		capacity: (id: string) => call<CapacityReport>(K8S.CAPACITY, id),
+		room: (id: string, asks: RoomAsk[]) => call<RoomReport>(K8S.ROOM, id, asks),
 		drainPlan: (id: string, nodes: string[]) => call<DrainPlan>(K8S.DRAIN_PLAN, id, nodes),
 		drainStep: (id: string, node: string) => call<DrainStep>(K8S.DRAIN_STEP, id, node),
 		openLogs: (id: string, request: LogRequest) => call<LogOpened>(K8S.LOG_OPEN, id, request),

@@ -1,5 +1,6 @@
 import type { DrainPlan, DrainStep, KubeObject, ObjectRef } from '../../shared/k8s';
 import { pooled } from '../clusters/cloudTools';
+import { outageOf } from './capacity';
 import { connectionLog } from '../logger';
 import { ApiError } from './http';
 import { condition, readAll } from './overview';
@@ -27,13 +28,14 @@ const refOf = (pod: KubeObject): ObjectRef => ({ type: 'pods', namespace: pod.me
 /** What draining these nodes would do. Changes nothing. */
 export async function drainPlan(id: string, names: string[]): Promise<DrainPlan> {
 	const session = sessionOf(id);
-	const [nodes, ...found] = await Promise.all([readAll(session, '/api/v1/nodes'), ...names.map(name => podsOn(session, name))]);
+	const [nodes, outage, ...found] = await Promise.all([readAll(session, '/api/v1/nodes'), outageOf(id, names).catch(() => null), ...names.map(name => podsOn(session, name))]);
 	const movable = found.flatMap(f => f.movable);
 	return {
 		pods: movable.length,
 		alone: found.flatMap(f => f.alone).map(refOf),
 		scratch: movable.filter(p => p.spec?.volumes?.some((v: { emptyDir?: unknown }) => v.emptyDir)).length,
 		otherNodes: nodes.filter(n => !names.includes(n.metadata.name) && !n.spec?.unschedulable && condition(n, 'Ready')?.status === 'True').length,
+		homeless: outage && outage.homeless,
 	};
 }
 

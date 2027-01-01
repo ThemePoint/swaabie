@@ -413,6 +413,7 @@ export default {
 		tabs: {
 			overview: 'Overview',
 			observability: 'Observability',
+			capacity: 'Capacity',
 			findings: 'Findings',
 			map: 'Map',
 			access: 'Access',

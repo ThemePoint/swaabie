@@ -4,6 +4,8 @@ import { K8S, NODE_POOLS, type ForwardRequest, type ListRequest, type LogRequest
 import { HELM_RELEASES } from '../../shared/insights';
 import { access, permissions } from './access';
 import type { DataChange } from '../../shared/care';
+import { capacity, room } from './capacity';
+import type { RoomAsk } from '../../shared/capacity';
 import { certificates } from './certificates';
 import { cleanup } from './cleanup';
 import { dataUsers, saveData } from './data';
@@ -103,6 +105,8 @@ export function registerK8sIpc(): void {
 	handle(K8S.REPLACE, async (id, ref: ObjectRef, yaml: string) => replace(id, ref, yaml));
 	handle(K8S.APPLY, async (id, yaml: string, namespace: string) => apply(id, yaml, namespace));
 	handle(K8S.EXPORT, async (id, refs: ObjectRef[]) => exportYaml(id, refs));
+	handle(K8S.CAPACITY, async id => capacity(id));
+	handle(K8S.ROOM, async (id, asks: RoomAsk[]) => room(id, asks));
 	handle(K8S.DRAIN_PLAN, async (id, names: string[]) => drainPlan(id, names));
 	handle(K8S.DRAIN_STEP, async (id, name: string) => drainStep(id, name));
 	handle(K8S.ACTION, async (id, ref: ObjectRef, request: ResourceAction) => action(id, ref, request));

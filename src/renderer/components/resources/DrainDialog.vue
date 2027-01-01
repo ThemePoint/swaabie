@@ -6,6 +6,7 @@
 	import type { DrainPlan, DrainStep, ObjectRef } from '../../../shared/k8s';
 	import UiDialog from '../ui/UiDialog.vue';
 	import { useConfirm } from '../../composables/useConfirm';
+	import { useNoRoom } from '../../composables/useNoRoom';
 	import { isProtected } from '../../composables/useEnvironments';
 	import { changes } from '../../composables/useResourceActions';
 	import { cleanError } from '../../errors';
@@ -18,6 +19,8 @@
 	const dialog = ref<InstanceType<typeof UiDialog> | null>(null);
 
 	const plan = ref<DrainPlan | null>(null);
+	const reasonOf = useNoRoom();
+	const homeless = computed(() => plan.value?.homeless?.reduce((n, h) => n + h.pods, 0) ?? 0);
 	const error = ref<string | null>(null);
 	const phase = ref<'plan' | 'running' | 'stopped' | 'done'>('plan');
 	interface NodeState {
@@ -112,6 +115,14 @@
 				<p class="leading-relaxed text-zinc-600">{{ t('drain.explain', { n: plan.pods }, plan.pods) }}</p>
 				<ul class="mt-3 flex flex-col gap-2 text-xs text-zinc-600">
 					<li v-if="!plan.otherNodes" class="flex gap-2"><TriangleAlert class="mt-px size-3.5 shrink-0 text-amber-600" />{{ t('drain.noOther') }}</li>
+					<li v-if="plan.otherNodes && plan.homeless?.length" class="flex gap-2" data-homeless>
+						<TriangleAlert class="mt-px size-3.5 shrink-0 text-amber-600" />
+						<div class="min-w-0" data-selectable>
+							{{ t('capacity.drain', { n: homeless }, homeless) }}
+							<p v-for="h in plan.homeless.slice(0, 5)" :key="`${h.ref.type}/${h.ref.namespace}/${h.ref.name}`" class="mt-0.5 break-words text-zinc-500">{{ h.ref.namespace }} / {{ h.ref.name }}: {{ reasonOf(h.reason) }}</p>
+							<p v-if="plan.homeless.length > 5" class="mt-0.5 text-zinc-500">{{ t('netpol.more', { n: plan.homeless.length - 5 }) }}</p>
+						</div>
+					</li>
 					<li v-if="plan.scratch" class="flex gap-2"><TriangleAlert class="mt-px size-3.5 shrink-0 text-amber-600" />{{ t('drain.scratch', { n: plan.scratch }, plan.scratch) }}</li>
 					<li v-if="plan.alone.length" class="flex gap-2">
 						<TriangleAlert class="mt-px size-3.5 shrink-0 text-amber-600" /><span class="break-words" data-selectable>{{ t('drain.alone', { names: plan.alone.map(x => `${x.namespace} / ${x.name}`).join(', ') }) }}</span>

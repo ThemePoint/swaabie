@@ -3,7 +3,7 @@ import { ref } from 'vue';
 export type View = 'workspace' | 'settings' | 'search' | 'saved' | 'certificates';
 export type SettingsSection = 'general' | 'categories' | 'environments' | 'accounts' | 'copilot' | 'logs';
 /** Sections of a cluster's page. */
-export const CLUSTER_SECTIONS = ['overview', 'findings', 'observability', 'map', 'forwards', 'access', 'upgrade', 'cleanup', 'logs'] as const;
+export const CLUSTER_SECTIONS = ['overview', 'findings', 'observability', 'capacity', 'map', 'forwards', 'access', 'upgrade', 'cleanup', 'logs'] as const;
 export type ClusterSection = (typeof CLUSTER_SECTIONS)[number];
 
 // Which page the main panel shows. Small enough that a router would be overkill.

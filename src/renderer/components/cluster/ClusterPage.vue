@@ -11,6 +11,7 @@
 	import ObservabilityPanel from './ObservabilityPanel.vue';
 	import FindingsPanel from './FindingsPanel.vue';
 	import MapPanel from './MapPanel.vue';
+	import CapacityPanel from './CapacityPanel.vue';
 	import AccessPanel from './AccessPanel.vue';
 	import CleanupPanel from './CleanupPanel.vue';
 	import UpgradePanel from './UpgradePanel.vue';
@@ -112,6 +113,7 @@
 			<OverviewPanel v-if="clusterSection === 'overview'" :cluster="cluster" :overview="overview" :error="loadError" :loaded-at="loadedAt" />
 			<ObservabilityPanel v-else-if="clusterSection === 'observability'" ref="observability" :cluster="cluster" />
 			<FindingsPanel v-else-if="clusterSection === 'findings'" :cluster="cluster" />
+			<CapacityPanel v-else-if="clusterSection === 'capacity'" ref="own" :cluster="cluster" />
 			<MapPanel v-else-if="clusterSection === 'map'" ref="own" :cluster="cluster" />
 			<AccessPanel v-else-if="clusterSection === 'access'" ref="own" :cluster="cluster" />
 			<UpgradePanel v-else-if="clusterSection === 'upgrade'" ref="own" :cluster="cluster" />

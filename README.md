@@ -24,6 +24,7 @@ Swaabie shares its design, accounts and vault with its sibling tystie, the datab
 - **Overview** per cluster: what needs attention first, then load, namespaces and the latest warnings.
 - **Observability** of the whole cluster and of single objects: CPU, memory, network, disks, restarts and how full volumes are, by node pool, node and workload, over time.
 - **Findings** per cluster: problems, security, resilience and, for GKE, requests that are far above the usage of the last seven days. Grouped by check, each with what it means and what to do.
+- **Capacity:** whether more pods of a workload fit, and for each node whether its pods find room elsewhere when it fails. Worked out from requests, taints, affinity, spread and volumes; also shown before scaling and draining.
 - **Cloud details:** project, region, zones and machines of the nodes, and for GKE release channel, maintenance window and end of support.
 - **Why is it not running?** Pods, workloads and volume claims that hang say so in one sentence: image, missing ConfigMap or Secret, no room on the nodes, crash, memory, probes, quota and more, with the log lines and events behind it.
 - **Map** of what belongs together, from the namespace over ingresses, services and workloads to pods and their configuration, with the places where it breaks. Also for a single object. On request it marks what NetworkPolicies restrict and services nobody may reach.

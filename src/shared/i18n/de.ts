@@ -414,6 +414,7 @@ export default {
 		tabs: {
 			overview: 'Übersicht',
 			observability: 'Observability',
+			capacity: 'Kapazität',
 			findings: 'Auffälligkeiten',
 			map: 'Karte',
 			access: 'Rechte',

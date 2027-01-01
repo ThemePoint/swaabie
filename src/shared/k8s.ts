@@ -1,3 +1,4 @@
+import type { Homeless } from './capacity';
 import type { ScaleTarget } from './autoscaling';
 import type { Manager } from './managers';
 
@@ -43,6 +44,8 @@ export const K8S = {
 	ACTION: 'k8s:action',
 	EXPORT: 'k8s:export',
 	DRAIN_PLAN: 'k8s:drain-plan',
+	CAPACITY: 'k8s:capacity',
+	ROOM: 'k8s:room',
 	DRAIN_STEP: 'k8s:drain-step',
 	LOG_OPEN: 'k8s:log-open',
 	LOG_CLOSE: 'k8s:log-close',
@@ -348,6 +351,8 @@ export interface DrainPlan {
 	scratch: number;
 	/** Nodes left that take pods. */
 	otherNodes: number;
+	/** Pods that would find no room on the others; null: not known. */
+	homeless: Homeless[] | null;
 }
 export interface DrainStep {
 	/** Pods still on the node that have to go, those already stopping included. */
