@@ -12,6 +12,7 @@
 	import VolumeFiles from '../files/VolumeFiles.vue';
 	import NetworkPanel from '../network/NetworkPanel.vue';
 	import RelationsPanel from '../graph/RelationsPanel.vue';
+	import type { Manager } from '../../../shared/managers';
 	import DataPanel from './DataPanel.vue';
 	import ObjectOverview from './ObjectOverview.vue';
 	import ObjectUsage from './ObjectUsage.vue';
@@ -58,6 +59,7 @@
 	const section = ref<'overview' | 'data' | 'graph' | 'network' | 'files' | 'logs' | 'usage' | 'rollouts' | 'yaml' | 'events'>(isData.value ? 'data' : 'overview');
 
 	const object = shallowRef<KubeObject | null>(null);
+	const manager = shallowRef<Manager | null>(null);
 	const events = shallowRef<KubeEvent[] | null>(null);
 	const error = ref<string | null>(null);
 
@@ -122,6 +124,7 @@
 		try {
 			const [result, found] = await Promise.all([window.api.k8s.get(props.cluster.id, { ...props.target }), section.value === 'events' ? window.api.k8s.events(props.cluster.id, { ...props.target }) : Promise.resolve(events.value)]);
 			object.value = result.object;
+			manager.value = result.manager ?? null;
 			events.value = found;
 			take(result.yaml);
 			error.value = null;
@@ -269,7 +272,7 @@
 		<div v-else-if="!object" class="grid flex-1 place-items-center text-zinc-400"><Loader2 v-if="!error" class="size-4 animate-spin" /></div>
 
 		<div v-else-if="section === 'overview'" class="min-h-0 flex-1 overflow-y-auto">
-			<ObjectOverview :cluster="cluster" :target="target" :object="object" :visible="visible" />
+			<ObjectOverview :cluster="cluster" :target="target" :object="object" :manager="manager" :visible="visible" />
 		</div>
 
 		<template v-else-if="section === 'data'" />

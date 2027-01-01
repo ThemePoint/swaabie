@@ -85,6 +85,7 @@ export const savedViewSchema = z.object({
 	scope: z.union([z.object({ kind: z.literal('all') }), z.object({ kind: z.enum(['category', 'environment']), id }), z.object({ kind: z.literal('clusters'), ids: z.array(id).max(500) })]),
 	namespace: z.string().regex(NAMESPACE_PATTERN).optional(),
 	filter: z.string().max(200),
+	facets: z.record(z.string().max(100), z.array(z.string().max(500)).max(200)).optional(),
 	problems: z.boolean(),
 }) satisfies z.ZodType<SavedView>;
 

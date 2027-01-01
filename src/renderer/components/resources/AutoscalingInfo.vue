@@ -3,9 +3,11 @@
 	import { useI18n } from 'vue-i18n';
 	import { TriangleAlert } from 'lucide-vue-next';
 	import type { Cluster } from '../../../shared/ipc';
-	import { includes, type KubeObject, type ObjectRef } from '../../../shared/k8s';
+	import { includes, VERSIONED, type KubeObject, type ObjectRef } from '../../../shared/k8s';
 	import { kedaTriggersOf, SCALED_JOB, SCALED_OBJECT, type KedaTrigger } from '../../../shared/keda';
 	import { HPA, SCALED, shareOf, VPA, type Advice, type AutoscalingReport } from '../../../shared/autoscaling';
+	import ResizeDialog from './ResizeDialog.vue';
+	import { may, titleOf } from '../../composables/useAccess';
 	import { useClusters } from '../../composables/useClusters';
 	import { usePolling } from '../../composables/usePolling';
 	import { openObject } from '../../composables/useResourceActions';
@@ -42,6 +44,10 @@
 	const collision = computed(() => report.value?.collisions.map(r => (r === 'cpu' ? 'CPU' : 'RAM')).join(t('autoscaling.and')) ?? '');
 	const groups = computed(() => [...Map.groupBy(vpa.value?.advice ?? [], a => a.container)]);
 	const amount = (a: Advice, n: number | null): string => (n === null ? '–' : a.resource === 'cpu' ? formatCpu(n) : formatMemory(n));
+	/** The workload can take the advice over where it asks for something else. */
+	const workload = computed(() => (report.value?.workload && includes(VERSIONED, report.value.workload.type) ? report.value.workload : null));
+	const appliable = computed(() => !props.cluster.readOnly && !!workload.value && !!vpa.value?.advice.some(a => a.set && (a.set.request === null || Math.abs(a.set.request - a.target) > a.target * 0.02)));
+	const resizing = shallowRef<{ target: ObjectRef; advice: Advice[] } | null>(null);
 	/** As the autoscaler sees it: between its bounds a request is fine. */
 	const verdict = (a: Advice): 'none' | 'low' | 'high' | 'fits' => (a.request === null ? 'none' : a.lower !== null && a.request < a.lower ? 'low' : a.upper !== null && a.request > a.upper ? 'high' : 'fits');
 </script>
@@ -93,10 +99,19 @@
 			>
 		</p>
 		<section v-if="vpa && target.type !== HPA">
-			<h3 class="mb-2 flex min-w-0 items-baseline gap-2 font-medium text-zinc-900">
+			<h3 class="mb-2 flex min-h-7 min-w-0 items-center gap-2 font-medium text-zinc-900">
 				{{ t('autoscaling.advice') }}
 				<button v-if="target.type !== VPA" type="button" class="truncate font-normal text-zinc-500 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-900" @click="openObject(cluster, vpa.ref)">VPA {{ vpa.ref.name }}</button>
 				<span class="truncate font-normal text-zinc-500">{{ t(`autoscaling.mode.${vpa.mode}`) }}</span>
+				<button
+					v-if="appliable && workload"
+					type="button"
+					class="btn-secondary ml-auto h-7! shrink-0 rounded-md! px-2.5! text-xs"
+					:title="titleOf(cluster.id, workload, 'save', t('resize.button'))"
+					:disabled="!may(cluster.id, workload, 'save')"
+					@click="resizing = { target: workload, advice: vpa.advice }"
+					>{{ t('resize.button') }}</button
+				>
 			</h3>
 			<p v-if="!vpa.advice.length" class="text-zinc-500">{{ t('autoscaling.noAdvice') }}</p>
 			<table v-else class="w-full table-fixed tabular-nums" data-selectable>
@@ -120,6 +135,7 @@
 					</tr>
 				</tbody>
 			</table>
+			<ResizeDialog v-if="resizing" :cluster="cluster" v-bind="resizing" @close="resizing = null" />
 		</section>
 	</div>
 </template>

@@ -13,6 +13,7 @@ export const netpolEn = {
 		anyAddress: 'All IP addresses',
 		thisNamespace: 'This namespace',
 		in: 'in {name}',
+		inEvery: 'in all namespaces',
 		matches: 'Matches',
 		policy: 'Policy',
 		selector: 'Selector',

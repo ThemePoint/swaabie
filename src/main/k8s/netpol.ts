@@ -4,6 +4,12 @@ import { selects } from '../../shared/findings';
 import {
 	closedFor,
 	describe,
+	directionsOf,
+	missingPorts,
+	refOfPolicy,
+	rulesIn,
+	selectorText,
+	type PolicyReport,
 	NETPOL,
 	parseAddress,
 	POLICIES,
@@ -105,7 +111,7 @@ async function snapshot(session: KubeSession, namespace: string, fresh: boolean 
 
 const portsOf = (spec: Any): PodPort[] => allContainers(spec).flatMap(c => (c.ports ?? []).map((p: Any): PodPort => ({ port: p.containerPort, protocol: (p.protocol ?? 'TCP') as Protocol, ...(p.name ? { name: p.name } : {}) })));
 /** A pod, or the pods a workload would make. */
-function endOf(s: Snapshot, o: KubeObject): PodEnd {
+export function endOf(s: Pick<Snapshot, 'labels'>, o: KubeObject): PodEnd {
 	const namespace = o.metadata.namespace as string;
 	const spec = podSpecOf(o);
 	const isPod = !!o.spec?.containers;
@@ -167,14 +173,63 @@ function distinct(ends: PodEnd[]): PodEnd[] {
 }
 
 const DNS: Wanted = { port: 53, protocol: 'UDP' };
+export const isDns = (end: PodEnd): boolean => end.namespace === 'kube-system' && end.labels['k8s-app'] === 'kube-dns';
+/** Whether the rules keep a pod, or what a workload would make, from looking up names in the cluster. */
+export const isCutFromDns = (policies: KubeObject[], object: KubeObject, end: PodEnd, dns: PodEnd[]): boolean =>
+	dns.length > 0 && !end.hostNetwork && !['Default', 'None'].includes(podSpecOf(object)?.dnsPolicy) && !dns.some(d => verdict(policies, end, d, DNS).egress?.allowed);
+
+const MAX_TARGETS = 30;
+async function policy(id: string, ref: ObjectRef): Promise<PolicyReport> {
+	const s = await snapshot(sessionOf(id), ref.namespace ?? '', true);
+	const own = s.policies.find(p => p.metadata.namespace === ref.namespace && p.metadata.name === ref.name);
+	if (!own) throw new Error(`${ref.name} was not found`);
+	const owner = owners(s);
+	const everyone = s.pods.map((p): Known => ({ end: endOf(s, p), owner: owner(p) }));
+	const isChosen = (end: PodEnd): boolean => end.namespace === ref.namespace && selects(own.spec?.podSelector ?? {}, end.labels);
+	const found = new Map<string, { ref: ObjectRef; object: KubeObject; end: PodEnd }>();
+	let pods = 0;
+	for (const object of s.pods) {
+		const end = endOf(s, object);
+		if (!isChosen(end)) continue;
+		pods++;
+		found.set(keyOf(owner(object)), { ref: owner(object), object, end });
+	}
+	for (const { type, object } of s.workloads) {
+		// What something else made is a copy of that; a finished job makes no more pods.
+		if (KINDS[controller(object)?.kind ?? ''] || object.status?.completionTime || found.has(keyOf(refOf(type, object)))) continue;
+		const end = endOf(s, object);
+		if (isChosen(end)) found.set(keyOf(refOf(type, object)), { ref: refOf(type, object), object, end });
+	}
+	const targets = [...found.values()].sort((a, b) => a.ref.name.localeCompare(b.ref.name));
+	const dns = everyone.filter(k => isDns(k.end)).map(k => k.end);
+	const directions = directionsOf(own);
+	return {
+		selector: selectorText(own.spec?.podSelector),
+		pods,
+		targets: targets.slice(0, MAX_TARGETS).map(x => x.ref),
+		total: targets.length,
+		ingress: directions.includes('ingress') ? rulesIn(own, 'ingress', everyone) : null,
+		egress: directions.includes('egress') ? rulesIn(own, 'egress', everyone) : null,
+		also: s.policies.filter(p => p !== own && targets.some(x => directions.some(d => applies(p, x.end, d)))).map(refOfPolicy),
+		dnsBlocked: directions.includes('egress') ? targets.filter(x => isCutFromDns(s.policies, x.object, x.end, dns)).map(x => x.ref) : [],
+		missingPorts: missingPorts(
+			own,
+			targets.map(x => x.end),
+		),
+		hostNetwork: targets.some(x => x.end.hostNetwork),
+		partial: s.partial,
+		unsure: s.unsure,
+	};
+}
 async function report(id: string, ref: ObjectRef): Promise<NetworkReport> {
 	const session = sessionOf(id);
 	if (!ref.namespace) throw new Error(`${ref.type} has no place in the network`);
 	const s = await snapshot(session, ref.namespace, true);
-	const pods = podsBehind(s, ref).map(p => endOf(s, p));
+	const objects = podsBehind(s, ref);
+	const pods = objects.map(p => endOf(s, p));
 	const owner = owners(s);
 	const everyone = s.pods.map((p): Known => ({ end: endOf(s, p), owner: owner(p) }));
-	const dns = everyone.filter(k => k.end.namespace === 'kube-system' && k.end.labels['k8s-app'] === 'kube-dns').map(k => k.end);
+	const dns = everyone.filter(k => isDns(k.end)).map(k => k.end);
 	const foreign = [...session.types.values()].filter(x => FOREIGN.some(([group, plural]) => group.test(x.group) && plural.test(x.plural)));
 	const others = await Promise.all(
 		foreign.map(async x => ({
@@ -193,7 +248,7 @@ async function report(id: string, ref: ObjectRef): Promise<NetworkReport> {
 		ingress: describe(s.policies, pods, 'ingress', everyone),
 		egress: describe(s.policies, pods, 'egress', everyone),
 		// Only said when egress is the reason; who may ask the DNS pods is their own matter.
-		dnsBlocked: dns.length > 0 && distinct(pods).some(p => !dns.some(d => verdict(s.policies, p, d, DNS).egress?.allowed)),
+		dnsBlocked: objects.slice(0, MAX_ENDS).some((o, i) => isCutFromDns(s.policies, o, pods[i], dns)),
 		others: unique,
 		partial: s.partial,
 		unsure: s.unsure,
@@ -281,5 +336,6 @@ export function registerNetpolIpc(): void {
 	ipcMain.handle(NETPOL.REPORT, (_e, id: string, ref: ObjectRef) => told(id, () => report(id, ref)));
 	ipcMain.handle(NETPOL.TARGETS, (_e, id: string, namespace: string) => told(id, () => targets(id, namespace)));
 	ipcMain.handle(NETPOL.CHECK, (_e, id: string, from: CheckEnd, to: CheckEnd, wanted: Wanted) => told(id, () => check(id, from, to, wanted)));
+	ipcMain.handle(NETPOL.POLICY, (_e, id: string, ref: ObjectRef) => told(id, () => policy(id, ref)));
 	ipcMain.handle(NETPOL.MARKS, (_e, id: string, namespace: string) => told(id, () => marks(id, namespace)));
 }

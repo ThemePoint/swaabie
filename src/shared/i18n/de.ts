@@ -6,6 +6,7 @@ import { autoscalingDe } from './autoscaling.de';
 import { conditionsDe } from './conditions.de';
 import { filesDe } from './files.de';
 import { insightsDe } from './insights.de';
+import { workDe } from './work.de';
 import { netpolDe } from './netpol.de';
 
 export default {
@@ -16,6 +17,7 @@ export default {
 	...autoscalingDe,
 	...conditionsDe,
 	...netpolDe,
+	...workDe,
 	common: {
 		cancel: 'Abbrechen',
 		close: 'Schließen',
@@ -503,6 +505,7 @@ export default {
 			},
 			certificateExpires: { title: 'Zertifikat läuft ab', text: 'Ein TLS-Zertifikat ist abgelaufen oder läuft bald ab. Wird es automatisch erneuert, hat das wohl nicht geklappt. Niedrig heißt: Kein Ingress und kein Pod benutzt es.' },
 			volumeFull: { title: 'Volume fast voll', text: 'Mindestens 85 % sind belegt. Ist das Volume voll, schlagen Schreibzugriffe fehl.' },
+			dnsBlocked: { title: 'DNS durch Network Policy blockiert', text: 'Die Pods können keine Namen auflösen, weil ihre Policies Port 53 (UDP) zum DNS des Clusters nicht erlauben.' },
 			anonymousAccess: { title: 'Rechte ohne Anmeldung', text: 'Eine Rolle gilt für alle, die den API-Server erreichen, auch ohne Anmeldung. Das Binding sollte weg.' },
 			clusterAdmin: { title: 'Volle Rechte im ganzen Cluster', text: 'Diese Accounts dürfen alles, auch alle Secrets lesen. Für Programme reicht fast immer eine engere Rolle.' },
 			wildcardRole: { title: 'Rolle mit allen Rechten', text: 'Die Rolle erlaubt mit „*“ jede Aktion auf jede Ressource. Besser nur das aufzählen, was gebraucht wird.' },
@@ -514,6 +517,7 @@ export default {
 			runsAsRoot: { title: 'Kann als Root laufen', text: 'Mittel: Der Container läuft ausdrücklich als Root. Niedrig: Das Image entscheidet, nichts verbietet es. runAsNonRoot: true schließt es aus.' },
 			floatingImage: { title: 'Image ohne feste Version', text: 'Ohne Tag oder mit „latest“ kann nach jedem Neustart etwas anderes laufen, und ein Zurücksetzen hilft nicht.' },
 			noNetworkPolicy: { title: 'Namespace ohne Network Policy', text: 'Jeder Pod im Cluster erreicht hier jeden anderen. Eine Policy begrenzt, wer mit wem spricht.' },
+			policyNoPods: { title: 'Network Policy ohne Pods', text: 'Kein Pod hat die Labels, nach denen die Policy auswählt. Sie schützt also nichts, oft wegen eines Tippfehlers.' },
 			budgetBlocks: { title: 'Budget blockiert Wartung', text: 'Das Pod Disruption Budget erlaubt keinen einzigen Ausfall, obwohl alles gesund ist. Node-Updates bleiben daran hängen.' },
 			singleReplica: { title: 'Nur ein Pod', text: 'Zieht der Pod um oder stürzt er ab, ist die Anwendung so lange weg. Zwei Pods verhindern das, wenn die Anwendung es kann.' },
 			sameNode: { title: 'Alle Pods auf einem Node', text: 'Fällt der Node aus, sind alle Pods auf einmal weg. topologySpreadConstraints verteilen sie.' },
@@ -701,6 +705,8 @@ export default {
 		openSide: 'Daneben öffnen',
 		logs: 'Logs',
 		shell: 'Shell',
+		debug: 'Debug-Container …',
+		sync: 'Synchronisieren',
 		files: 'Dateien',
 		forward: 'Port weiterleiten',
 		scale: 'Skalieren …',
@@ -719,6 +725,7 @@ export default {
 		copyName: 'Name kopieren',
 		delete: 'Löschen …',
 		bulk: {
+			sync: { title: '1 Objekt synchronisieren? | {n} Objekte synchronisieren?', message: 'Der Stand der Quelle wird in den Cluster übernommen.', done: '1 Sync gestartet | {n} Syncs gestartet' },
 			scale: { title: '1 Workload skalieren? | {n} Workloads skalieren?', done: '1 Workload skaliert | {n} Workloads skaliert' },
 			trigger: { title: '1 Cron-Job jetzt ausführen? | {n} Cron-Jobs jetzt ausführen?', message: 'Das legt Jobs außerhalb des Zeitplans an.', done: '1 gestartet | {n} gestartet' },
 			more: 'und {n} weitere',
@@ -744,6 +751,7 @@ export default {
 			cordonOff: { title: '1 Node für neue Pods freigeben? | {n} Nodes für neue Pods freigeben?', message: 'Die Nodes nehmen wieder neue Pods an.', done: '1 Node freigegeben | {n} Nodes freigegeben' },
 		},
 		done: {
+			sync: 'Sync von {name} gestartet',
 			rollback: '{name} wird auf Revision {n} zurückgesetzt',
 			delete: '{name} wird gelöscht',
 			scale: '{name} skaliert',
@@ -757,6 +765,7 @@ export default {
 			cordonOff: '{name} nimmt wieder Pods an',
 		},
 		confirm: {
+			sync: { title: '{name} synchronisieren?', message: 'Der Stand der Quelle wird in den Cluster übernommen.', confirm: 'Synchronisieren' },
 			rollback: { title: '{name} auf Revision {n} zurücksetzen?', message: 'Die Pods werden nacheinander durch die frühere Version ersetzt.', confirm: 'Zurücksetzen' },
 			type: 'Zum Bestätigen „{name}“ eintippen',
 			delete: {
@@ -878,6 +887,15 @@ export default {
 		confirm: 'Exportieren',
 	},
 	logView: {
+		level: 'Stufe',
+		levels: { all: 'Alle Stufen', info: 'Ab Info', warn: 'Ab Warnung', error: 'Nur Fehler' },
+		view: 'Ansicht',
+		views: { lines: 'Zeilen', columns: 'Spalten', groups: 'Zusammengefasst' },
+		columns: 'Spalten wählen',
+		message: 'Nachricht',
+		time: 'Zeit',
+		source: 'Von',
+		moreGroups: 'und {n} weitere',
 		several: '{name} und {n} weitere',
 		allContainers: 'Alle Container',
 		tailLabel: 'Zu ladende Zeilen',

@@ -3,11 +3,14 @@
 	import { useI18n } from 'vue-i18n';
 	import { ArrowDown, ArrowUp, BookmarkPlus, Columns3, Copy, FileUp, Lock, RefreshCw, Search, X } from 'lucide-vue-next';
 	import type { Cluster } from '../../../shared/ipc';
+	import type { Facets } from '../../../shared/care';
 	import { HELM_RELEASES } from '../../../shared/insights';
 	import { shareOf } from '../../../shared/autoscaling';
 	import { NO_POOL, NODE_POOLS, parseQuantity, type Cell, type ObjectRef, type ResourceTable, type TableRow } from '../../../shared/k8s';
 	import BrandMark from '../ui/BrandMark.vue';
 	import UiCheckbox from '../ui/UiCheckbox.vue';
+	import FilterChips from './FilterChips.vue';
+	import FilterMenu from './FilterMenu.vue';
 	import NamespaceSelect from './NamespaceSelect.vue';
 	import FillBar from './FillBar.vue';
 	import ScaleTargets from './ScaleTargets.vue';
@@ -21,11 +24,12 @@
 	import { useContextMenu } from '../../composables/useContextMenu';
 	import { usePolling } from '../../composables/usePolling';
 	import { useSidePanel } from '../../composables/useSidePanel';
-	import { actionItems, bulkActions, changes, HARMLESS, openObject, runBulk, runItem, wantedRow, type BulkAction } from '../../composables/useResourceActions';
+	import { actionItems, bulkActions, changes, HARMLESS, openObject, runBulk, runItem, wantedFilter, wantedRow, type BulkAction } from '../../composables/useResourceActions';
 	import { mayDiscard } from '../../composables/useUnsaved';
 	import { viewDialog } from '../../composables/useViews';
 	import { useView } from '../../composables/useView';
 	import { now } from '../../composables/useNow';
+	import { isProblem, matchesFacets } from '../../tableFilter';
 	import { cleanError } from '../../errors';
 	import { formatAge, formatCount, formatCpu, formatMemory } from '../../format';
 	import { iconOf, labelOf, HELM_TYPE, NODE_POOL_TYPE, rowTone, statusTone, TONE_DOT, TONE_TEXT } from '../../resourceInfo';
@@ -139,7 +143,9 @@
 			// These have many columns, and how busy or full they are matters most.
 			...(props.type === 'nodes' || isPools.value || fill.length ? [...own.slice(0, 1), ...(fill.length ? fill : usage), ...own.slice(1)] : own),
 			...(props.type === 'nodes' || isPools.value ? [] : usage),
-			...(source.rows.some(row => row.manager) ? [{ key: 'manager', label: t('resources.managedBy'), numeric: false, width: 'w-32', value: (row: TableRow): Cell => row.manager?.label ?? null }] : []),
+			...(source.rows.some(row => row.manager)
+				? [{ key: 'manager', label: t('resources.managedBy'), numeric: false, width: source.rows.some(row => row.manager?.release && row.manager.tool !== 'helm') ? 'w-40' : 'w-32', value: (row: TableRow): Cell => row.manager?.label ?? null }]
+				: []),
 			...(eventLike || isPools.value
 				? []
 				: [{ key: 'age', label: t(isHelm.value ? 'helm.updated' : 'resources.age'), numeric: true, width: 'w-20', value: (row: TableRow): Cell => row.createdAt, text: (row: TableRow): string => formatAge(row.createdAt, now.value) }]),
@@ -154,6 +160,13 @@
 
 	// ---- search and order ----
 	const search = ref<string>('');
+	const facets = ref<Facets>({});
+	const onlyProblems = ref<boolean>(false);
+	const filtered = computed(() => onlyProblems.value || Object.keys(facets.value).length > 0);
+	function clearFilter(): void {
+		facets.value = {};
+		onlyProblems.value = false;
+	}
 	const sort = ref<{ key: string; desc: boolean } | null>(null);
 	const sortBy = (c: Column): void => void (sort.value = sort.value?.key !== c.key ? { key: c.key, desc: false } : sort.value.desc ? null : { key: c.key, desc: true });
 	const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -168,6 +181,8 @@
 	}
 	const rows = computed<TableRow[]>(() => {
 		let list = table.value?.rows ?? [];
+		const source = table.value?.columns ?? [];
+		if (filtered.value) list = list.filter(row => (!onlyProblems.value || isProblem(props.type, row, source)) && matchesFacets(props.type, row, source, facets.value));
 		const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
 		if (words.length)
 			list = list.filter(row => {
@@ -197,7 +212,7 @@
 		if (el) observer.observe(el);
 	});
 	onBeforeUnmount(() => observer.disconnect());
-	watch([search, sort], () => scroller.value?.scrollTo({ top: 0 }));
+	watch([search, sort, facets, onlyProblems], () => scroller.value?.scrollTo({ top: 0 }));
 
 	// ---- selection and the panel next to the list ----
 	const area = ref<HTMLElement | null>(null);
@@ -280,7 +295,21 @@
 			const { target } = wantedRow.value;
 			wantedRow.value = null;
 			search.value = '';
+			clearFilter();
 			void show(target);
+		},
+		{ immediate: true },
+	);
+
+	// Opened from elsewhere for a part of it.
+	watch(
+		() => wantedFilter.value?.clusterId === props.cluster.id && wantedFilter.value.type === props.type,
+		on => {
+			if (!on || !wantedFilter.value) return;
+			facets.value = wantedFilter.value.facets;
+			onlyProblems.value = false;
+			search.value = '';
+			wantedFilter.value = null;
 		},
 		{ immediate: true },
 	);
@@ -376,13 +405,18 @@
 						@keydown.esc.stop="search = ''"
 					/>
 				</label>
+				<FilterMenu v-if="table" v-model:facets="facets" v-model:problems="onlyProblems" :type="props.type" :rows="table.rows" :columns="table.columns" />
 				<button v-if="hasWide" type="button" class="icon-button" :class="{ 'bg-zinc-100 text-zinc-900': wide }" :aria-pressed="wide" :title="t('resources.moreColumns')" @click="wide = !wide"><Columns3 class="size-3.5" /></button>
 				<button
 					v-if="!madeUp && props.type !== 'events'"
 					type="button"
 					class="icon-button"
 					:title="t('views.save')"
-					@click="viewDialog = { view: { name: '', type: props.type, scope: { kind: 'clusters', ids: [cluster.id] }, ...(namespace ? { namespace } : {}), filter: search, problems: false } }"
+					@click="
+						viewDialog = {
+							view: { name: '', type: props.type, scope: { kind: 'clusters', ids: [cluster.id] }, ...(namespace ? { namespace } : {}), filter: search, ...(Object.keys(facets).length ? { facets } : {}), problems: onlyProblems },
+						}
+					"
 					><BookmarkPlus class="size-3.5"
 				/></button>
 				<button type="button" class="icon-button" :title="`${t('common.refresh')} · ${t('resources.auto')}`" :disabled="!connected" @click="reload()"><RefreshCw class="size-3.5" :class="{ 'animate-spin': loading }" /></button>
@@ -393,6 +427,11 @@
 					><Lock class="size-3" /><span class="hidden @3xl:inline">{{ t('clusterDialog.readOnly') }}</span></span
 				>
 			</div>
+		</div>
+
+		<div v-if="filtered" class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-zinc-200 px-3 py-1.5" data-filter-chips>
+			<FilterChips v-model:facets="facets" v-model:problems="onlyProblems" />
+			<button type="button" class="ml-1 text-xs text-zinc-500 hover:text-zinc-900" @click="clearFilter">{{ t('tableFilter.clear') }}</button>
 		</div>
 
 		<p v-if="error && connected" class="shrink-0 border-b border-zinc-200 bg-danger-soft px-4 py-2 font-mono text-xs text-danger" data-selectable>{{ error }}</p>
@@ -440,6 +479,7 @@
 										<span class="truncate font-medium text-zinc-900" :title="textOf(c.value(row))">{{ textOf(c.value(row)) }}</span>
 									</span>
 									<span v-else-if="c.key === 'manager' && row.manager" class="flex min-w-0 items-center gap-1.5 text-zinc-600" :title="[row.manager.label, row.manager.source].filter(Boolean).join(' · ')">
+										<template v-if="row.manager.release && row.manager.tool !== 'helm'"><BrandMark slug="helm" class="size-3.5!" /><span>Helm</span></template>
 										<BrandMark v-if="row.manager.tool" :slug="row.manager.tool" class="size-3.5!" /><span class="truncate">{{ row.manager.label }}</span>
 									</span>
 									<FillBar v-else-if="c.key === 'fill' && row.fill" :used="row.fill.used" :capacity="row.fill.capacity" :title="t('usage.usedOf', { used: formatMemory(row.fill.used), capacity: formatMemory(row.fill.capacity) })" />
@@ -455,14 +495,16 @@
 							</tr>
 							<tr v-if="last < rows.length" aria-hidden="true" :style="{ height: `${(rows.length - last) * ROW}px` }" />
 							<tr v-if="table && !rows.length">
-								<td :colspan="columns.length + (bulk.length ? 1 : 0)" class="py-10 text-center text-zinc-400">{{ search ? t('resources.noMatch') : namespace ? t('resources.emptyIn', { namespace }) : t('resources.empty') }}</td>
+								<td :colspan="columns.length + (bulk.length ? 1 : 0)" class="py-10 text-center text-zinc-400">{{
+									search || filtered ? t('resources.noMatch') : namespace ? t('resources.emptyIn', { namespace }) : t('resources.empty')
+								}}</td>
 							</tr>
 						</tbody>
 					</table>
 					<p v-if="!table && !error" class="py-10 text-center text-xs text-zinc-400">{{ t('common.loading') }}</p>
 				</div>
 				<div class="flex h-9 shrink-0 items-center gap-4 overflow-hidden border-t border-zinc-200 px-3 text-[11px] whitespace-nowrap text-zinc-500 tabular-nums">
-					<span>{{ search ? t('resources.shown', { shown: formatCount(rows.length), n: formatCount(table?.rows.length ?? 0) }) : t('resources.count', { n: formatCount(rows.length) }, rows.length) }}</span>
+					<span>{{ search || filtered ? t('resources.shown', { shown: formatCount(rows.length), n: formatCount(table?.rows.length ?? 0) }) : t('resources.count', { n: formatCount(rows.length) }, rows.length) }}</span>
 					<span v-if="table?.truncated" class="text-amber-700">{{ t('resources.truncated') }}</span>
 					<span v-if="!connected" class="ml-auto text-amber-700">{{ t('resources.stale') }}</span>
 				</div>

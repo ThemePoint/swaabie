@@ -30,6 +30,8 @@ export interface DataUsers {
 // ---- saved views ----
 
 export type ViewScope = { kind: 'all' } | { kind: 'category' | 'environment'; id: string } | { kind: 'clusters'; ids: string[] };
+/** Chosen values by column, `manager` or `label`. */
+export type Facets = Record<string, string[]>;
 export interface SavedView {
 	id: string;
 	name: string;
@@ -38,6 +40,7 @@ export interface SavedView {
 	scope: ViewScope;
 	namespace?: string;
 	filter: string;
+	facets?: Facets;
 	/** Only what is not as it should be. */
 	problems: boolean;
 }

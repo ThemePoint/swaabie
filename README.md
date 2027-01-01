@@ -28,6 +28,9 @@ Swaabie shares its design, accounts and vault with its sibling tystie, the datab
 - **Why is it not running?** Pods, workloads and volume claims that hang say so in one sentence: image, missing ConfigMap or Secret, no room on the nodes, crash, memory, probes, quota and more, with the log lines and events behind it.
 - **Map** of what belongs together, from the namespace over ingresses, services and workloads to pods and their configuration, with the places where it breaks. Also for a single object. On request it marks what NetworkPolicies restrict and services nobody may reach.
 - **Network check:** who may talk to a pod, workload or service and where it may go, read from the NetworkPolicies, with a yes or no for a chosen pair and port and the policy that decides. It reads the rules and does not test the connection; Cilium, Calico and Admin policies are named but not counted.
+- **NetworkPolicies** in plain words: which workloads one applies to, who may come in and where they may go. It warns when a policy selects no pod, blocks DNS or names a port nobody has.
+- **Filters** in every list: by state, node, tool and label, or only what has a problem. They can be saved as a view.
+- **Managed by:** the cluster page counts what Argo CD, Kargo, Flux, Pulumi, Terraform, Helm and operators look after, and what nobody does.
 - **Search** over all connected clusters (`⇧⌘F`) by name, kind or image tag.
 - **Views:** lists over several clusters, such as the failing pods in production, kept in the explorer.
 - **Certificates** of all connected clusters by expiry date, with hosts an ingress serves but the certificate does not cover.
@@ -36,14 +39,15 @@ Swaabie shares its design, accounts and vault with its sibling tystie, the datab
 - **Upgrade check:** objects, charts and clients that still use API versions a newer Kubernetes no longer has.
 - **Clean up:** ConfigMaps, Secrets and volumes nothing in the cluster names, finished jobs and ended pods, to be looked at and deleted together.
 - **Copilot** (optional) that answers questions about a cluster with the AI provider you choose. It only reads.
-- **Autoscalers:** HPA with every metric against its target, VPA with its advice against the current requests, and a warning when both work on the same resource. KEDA shows each trigger with its value and whether it is active, and what started the pods from zero.
+- **Autoscalers:** HPA with every metric against its target, VPA with its advice against the current requests, and a warning when both work on the same resource. The advice can be applied to the workload after a preview. KEDA shows each trigger with its value and whether it is active, and what started the pods from zero.
 - **Every resource type** the cluster serves, custom resources included, with the columns `kubectl get` shows, CPU, memory and the fill level of volumes, filter and sorting. Lists update every 5 seconds. In the explorer, types can be pinned, and those without objects are hidden.
 - **Objects** with a readable overview (a namespace shows what is in it), live logs, CPU, memory and pods over time against their requests, limits and autoscaler, with a mark wherever an autoscaler acted and why, YAML editor and events. Saving never overwrites a change someone else made meanwhile.
 - **ConfigMaps and Secrets** as a form with plain values, with who uses them and a restart of those after saving. Values an operator such as External Secrets sets are read-only.
-- **Managed by:** lists and objects show what looks after them: Argo CD, Flux, Pulumi, Terraform, Helm, External Secrets, cert-manager, the custom resource of an operator, or whatever the `app.kubernetes.io/managed-by` label names.
+- **Managed by:** lists and objects show what looks after them: Argo CD, Flux, Pulumi, Terraform, Helm, External Secrets, cert-manager, the custom resource of an operator, or whatever the `app.kubernetes.io/managed-by` label names. Pods count as managed by what looks after their workload.
 - **Rollouts:** what each version of a workload changed, and the way back to it.
-- **Logs** live, of one pod, all pods of a workload or several of them in one view, and those from before the last restart.
-- **Shell** in a container and **port forwards** to pods, services and workloads.
+- **Logs** live, of one pod, all pods of a workload or several of them in one view, and those from before the last restart. Filter by level, show JSON and logfmt as columns, or group lines that say the same.
+- **Shell** in a container and **port forwards** to pods, services and workloads. For images without a shell Swaabie adds a debug container to the running pod.
+- **Argo CD and Flux:** state, source and revision of applications, kustomizations and Helm releases, which objects differ, and a button to sync. Objects link to what brought them.
 - **Files** in a container: browse, preview text, download files and folders, upload by button or drag and drop. Works with what the image has (`sh`, `ls`, `cat`, `tar`) and says so when it has nothing.
 - **Files on a volume:** open a volume claim through a pod that has it mounted. If none does, Swaabie offers to start a small helper pod that mounts it read-only and deletes it again afterwards.
 - **Port forward profiles:** save running forwards under a name, across clusters, and start or stop them together. Forwards to services and workloads move to another ready pod when theirs goes away.

@@ -2,7 +2,7 @@
 	import '@xterm/xterm/css/xterm.css';
 	import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { RotateCw, SquareTerminal } from 'lucide-vue-next';
+	import { Bug, RotateCw, SquareTerminal } from 'lucide-vue-next';
 	import { FitAddon } from '@xterm/addon-fit';
 	import { Terminal, type ITheme } from '@xterm/xterm';
 	import type { Cluster } from '../../../shared/ipc';
@@ -11,10 +11,12 @@
 	import NotConnected from '../workspace/NotConnected.vue';
 	import { containersOf } from '../resources/objectFacts';
 	import { useClusters } from '../../composables/useClusters';
+	import { may } from '../../composables/useAccess';
+	import { debugDialog } from '../../composables/useResourceActions';
 	import { cleanError } from '../../errors';
 
 	/** A shell in a container. It lives as long as its tab. */
-	const props = defineProps<{ cluster: Cluster; target: ObjectRef; container?: string; visible: boolean }>();
+	const props = defineProps<{ cluster: Cluster; target: ObjectRef; container?: string; /** Runs in a container made from it, next to the named one. */ debugImage?: string; visible: boolean }>();
 	const { t } = useI18n();
 	const { statusOf } = useClusters();
 	const connected = computed(() => statusOf(props.cluster.id) === 'connected');
@@ -24,6 +26,8 @@
 	const containers = ref<string[]>([]);
 	const state = ref<'starting' | 'open' | 'closed'>('starting');
 	const message = ref<string>('');
+	/** The image has no shell to start: a container of its own would have one. */
+	const noShell = computed(() => !props.debugImage && /executable file not found|no such file or directory|exit code 12[67]/i.test(message.value));
 
 	/** Terminal colours from the app's own, read again when light and dark switch. */
 	function colors(): ITheme {
@@ -105,7 +109,9 @@
 			if (!container.value) container.value = object.metadata.annotations?.['kubectl.kubernetes.io/default-container'] ?? containers.value[0] ?? '';
 			if (own !== attempt) return;
 			resize();
-			const id = await window.api.k8s.openShell(props.cluster.id, { namespace: props.target.namespace ?? '', pod: props.target.name, container: container.value, cols: terminal.cols, rows: terminal.rows });
+			// Its files are only reachable this way; with a shared process namespace the first process is another one.
+			if (props.debugImage && !object.spec?.shareProcessNamespace) terminal.write(`\x1b[2m${t('debug.files', { name: container.value })}\x1b[0m\r\n`);
+			const id = await window.api.k8s.openShell(props.cluster.id, { namespace: props.target.namespace ?? '', pod: props.target.name, container: container.value, debugImage: props.debugImage, cols: terminal.cols, rows: terminal.rows });
 			if (own !== attempt) return void window.api.k8s.closeShell(id);
 			shellId = id;
 			state.value = 'open';
@@ -151,8 +157,9 @@
 		terminal?.dispose();
 	});
 	watch(connected, on => {
-		if (on) void start();
-		else {
+		// Another debug container only when asked for.
+		if (on && !props.debugImage) void start();
+		else if (!on) {
 			attempt++;
 			stop();
 			state.value = 'closed';
@@ -168,18 +175,27 @@
 <template>
 	<div class="flex h-full min-h-0 flex-col bg-white">
 		<div class="flex h-10 shrink-0 items-center gap-1.5 border-b border-zinc-200 pr-2 pl-3">
-			<SquareTerminal class="size-4 shrink-0 text-zinc-400" />
+			<component :is="debugImage ? Bug : SquareTerminal" class="size-4 shrink-0 text-zinc-400" />
 			<span class="mr-1 min-w-0 truncate font-medium text-zinc-900" :title="target.name">{{ target.name }}</span>
-			<UiSelect v-if="containers.length > 1" :model-value="container" variant="quiet" :options="containers.map(c => ({ value: c, label: c }))" label="Container" @update:model-value="choose" />
+			<span v-if="debugImage" class="truncate text-xs text-zinc-500">{{ t('debug.label', { name: container }) }} · {{ debugImage }}</span>
+			<UiSelect v-else-if="containers.length > 1" :model-value="container" variant="quiet" :options="containers.map(c => ({ value: c, label: c }))" label="Container" @update:model-value="choose" />
 			<span v-else class="truncate text-xs text-zinc-500">{{ container }}</span>
 			<span class="ml-auto flex items-center gap-1.5 text-xs text-zinc-500"
-				><span class="size-1.5 rounded-full" :class="state === 'open' ? 'bg-emerald-500' : state === 'starting' ? 'bg-amber-400' : 'bg-zinc-300'" />{{ t(`shell.${state}`) }}</span
+				><span class="size-1.5 rounded-full" :class="state === 'open' ? 'bg-emerald-500' : state === 'starting' ? 'bg-amber-400' : 'bg-zinc-300'" />{{ t(debugImage && state === 'starting' ? 'debug.starting' : `shell.${state}`) }}</span
 			>
 			<button type="button" class="tool" :title="t('shell.restart')" :disabled="!connected" @click="start"><RotateCw class="size-3.5" /></button>
 		</div>
 		<div v-if="state === 'closed' && connected" class="flex shrink-0 items-center gap-3 border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs text-zinc-600">
 			<span class="min-w-0 flex-1 break-words" data-selectable>{{ message || t('shell.ended') }}</span>
-			<button type="button" class="font-medium text-zinc-700 underline underline-offset-2" @click="start">{{ t('shell.restart') }}</button>
+			<button
+				v-if="noShell && !cluster.readOnly"
+				type="button"
+				class="shrink-0 font-medium text-zinc-700 underline underline-offset-2 disabled:opacity-40"
+				:disabled="!may(cluster.id, target, 'debug')"
+				@click="debugDialog = { cluster, target, container }"
+				>{{ t('debug.offer') }}</button
+			>
+			<button type="button" class="shrink-0 font-medium text-zinc-700 underline underline-offset-2" @click="start">{{ t('shell.restart') }}</button>
 		</div>
 		<div class="relative min-h-0 flex-1 py-2 pl-3">
 			<div ref="host" class="h-full overflow-hidden" />

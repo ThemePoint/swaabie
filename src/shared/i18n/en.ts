@@ -5,6 +5,7 @@ import { autoscalingEn } from './autoscaling.en';
 import { conditionsEn } from './conditions.en';
 import { filesEn } from './files.en';
 import { insightsEn } from './insights.en';
+import { workEn } from './work.en';
 import { netpolEn } from './netpol.en';
 
 export default {
@@ -15,6 +16,7 @@ export default {
 	...autoscalingEn,
 	...conditionsEn,
 	...netpolEn,
+	...workEn,
 	common: {
 		cancel: 'Cancel',
 		close: 'Close',
@@ -502,6 +504,7 @@ export default {
 			},
 			certificateExpires: { title: 'Certificate expires', text: 'A TLS certificate has expired or soon will. If it is renewed automatically, that probably failed. Low means no ingress or pod uses it.' },
 			volumeFull: { title: 'Volume almost full', text: 'At least 85 % is taken. Once the volume is full, writing fails.' },
+			dnsBlocked: { title: 'DNS blocked by a network policy', text: 'The pods cannot look up names, because their policies do not allow port 53 (UDP) to the DNS of the cluster.' },
 			anonymousAccess: { title: 'Permissions without signing in', text: 'A role applies to everyone who reaches the API server, signed in or not. The binding should go.' },
 			clusterAdmin: { title: 'Full rights in the whole cluster', text: 'These accounts may do anything, including reading every secret. Programs nearly always get by with a narrower role.' },
 			wildcardRole: { title: 'Role with every permission', text: 'With "*" the role allows every action on every resource. Better list only what is needed.' },
@@ -513,6 +516,7 @@ export default {
 			runsAsRoot: { title: 'May run as root', text: 'Medium: the container runs as root on purpose. Low: the image decides, nothing forbids it. runAsNonRoot: true rules it out.' },
 			floatingImage: { title: 'Image without a fixed version', text: 'Without a tag, or with "latest", every restart may run something else, and rolling back does not help.' },
 			noNetworkPolicy: { title: 'Namespace without a network policy', text: 'Every pod in the cluster can reach every pod here. A policy limits who talks to whom.' },
+			policyNoPods: { title: 'Network policy without pods', text: 'No pod has the labels this policy selects by. It protects nothing, often because of a typo.' },
 			budgetBlocks: { title: 'Budget blocks maintenance', text: 'The pod disruption budget allows no disruption at all although everything is healthy. Node upgrades get stuck on it.' },
 			singleReplica: { title: 'Only one pod', text: 'When the pod moves or crashes, the application is gone meanwhile. Two pods prevent that, if the application can do it.' },
 			sameNode: { title: 'All pods on one node', text: 'If the node fails, all pods are gone at once. topologySpreadConstraints spread them.' },
@@ -697,6 +701,8 @@ export default {
 		openSide: 'Open to the side',
 		logs: 'Logs',
 		shell: 'Shell',
+		debug: 'Debug container …',
+		sync: 'Sync',
 		files: 'Files',
 		forward: 'Forward port',
 		scale: 'Scale…',
@@ -715,6 +721,7 @@ export default {
 		copyName: 'Copy name',
 		delete: 'Delete…',
 		bulk: {
+			sync: { title: 'Sync 1 object? | Sync {n} objects?', message: 'The state of the source is applied to the cluster.', done: '1 sync started | {n} syncs started' },
 			scale: { title: 'Scale 1 workload? | Scale {n} workloads?', done: '1 workload scaled | {n} workloads scaled' },
 			trigger: { title: 'Run 1 cron job now? | Run {n} cron jobs now?', message: 'This creates jobs outside the schedule.', done: '1 started | {n} started' },
 			more: 'and {n} more',
@@ -735,6 +742,7 @@ export default {
 			cordonOff: { title: 'Uncordon 1 node? | Uncordon {n} nodes?', message: 'The nodes take new pods again.', done: '1 node uncordoned | {n} nodes uncordoned' },
 		},
 		done: {
+			sync: 'Sync of {name} started',
 			rollback: '{name} is going back to revision {n}',
 			delete: '{name} is being deleted',
 			scale: '{name} scaled',
@@ -748,6 +756,7 @@ export default {
 			cordonOff: '{name} takes pods again',
 		},
 		confirm: {
+			sync: { title: 'Sync {name}?', message: 'The state of the source is applied to the cluster.', confirm: 'Sync' },
 			rollback: { title: 'Roll {name} back to revision {n}?', message: 'The pods are replaced one after the other by the earlier version.', confirm: 'Roll back' },
 			type: 'Type “{name}” to confirm',
 			delete: {
@@ -869,6 +878,15 @@ export default {
 		confirm: 'Export',
 	},
 	logView: {
+		level: 'Level',
+		levels: { all: 'All levels', info: 'Info and up', warn: 'Warnings and up', error: 'Errors only' },
+		view: 'View',
+		views: { lines: 'Lines', columns: 'Columns', groups: 'Grouped' },
+		columns: 'Choose columns',
+		message: 'Message',
+		time: 'Time',
+		source: 'From',
+		moreGroups: 'and {n} more',
 		several: '{name} and {n} more',
 		allContainers: 'All containers',
 		tailLabel: 'Lines to load',

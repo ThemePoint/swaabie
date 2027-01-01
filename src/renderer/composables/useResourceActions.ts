@@ -1,6 +1,8 @@
 import { ref, type Component } from 'vue';
-import { AlignLeft, CalendarCheck, Copy, FileDown, FolderOpen, LogOut, FileCode, PanelRight, Play, Plug, RotateCw, Scaling, ShieldBan, ShieldCheck, SquareTerminal, Pause, Trash2 } from 'lucide-vue-next';
+import { AlignLeft, Bug, CalendarCheck, Copy, FileDown, FolderOpen, LogOut, FileCode, PanelRight, Play, Plug, RefreshCw, RotateCw, Scaling, ShieldBan, ShieldCheck, SquareTerminal, Pause, Trash2 } from 'lucide-vue-next';
 import type { Cluster } from '../../shared/ipc';
+import type { Facets } from '../../shared/care';
+import { SYNCED } from '../../shared/gitops';
 import { HELM_RELEASES } from '../../shared/insights';
 import { includes, POD_OWNERS, RESTARTABLE, SCALABLE, type ObjectRef, type ResourceAction } from '../../shared/k8s';
 import { SCALED_JOB, SCALED_OBJECT } from '../../shared/keda';
@@ -17,6 +19,7 @@ import { showToast } from './useToast';
 /** Open dialogs about one object, rendered in App.vue. */
 export const scaleDialog = ref<{ cluster: Cluster; targets: ObjectRef[] } | null>(null);
 export const drainDialog = ref<{ cluster: Cluster; targets: ObjectRef[] } | null>(null);
+export const debugDialog = ref<{ cluster: Cluster; target: ObjectRef; container?: string } | null>(null);
 export const forwardDialog = ref<{ cluster: Cluster; target: ObjectRef; port?: number } | null>(null);
 
 const t = (key: string, params: Record<string, unknown> = {}): string => i18n.global.t(key, params);
@@ -49,7 +52,10 @@ export function openFiles(cluster: Cluster, target: ObjectRef, container?: strin
 	if (!here) openObject(cluster, target);
 	setTimeout(() => wantedSection.value?.target === target && (wantedSection.value = null), 1000);
 }
-export function openResource(cluster: Cluster, type: string): void {
+/** What a list should be narrowed down to as soon as it shows. */
+export const wantedFilter = ref<{ clusterId: string; type: string; facets: Facets } | null>(null);
+export function openResource(cluster: Cluster, type: string, facets?: Facets): void {
+	if (facets) wantedFilter.value = { clusterId: cluster.id, type, facets };
 	activate({ kind: 'resource', clusterId: cluster.id, type });
 }
 export function openLogs(cluster: Cluster, target: ObjectRef, container?: string): void {
@@ -86,6 +92,11 @@ async function saveYaml(cluster: Cluster, targets: ObjectRef[]): Promise<void> {
 
 export function openShell(cluster: Cluster, target: ObjectRef, container?: string): void {
 	activate({ kind: 'shell', clusterId: cluster.id, type: 'pods', namespace: target.namespace, name: target.name, container, id: crypto.randomUUID() });
+}
+
+/** A shell in a container of its own next to the named one. */
+export function openDebugShell(cluster: Cluster, target: ObjectRef, container: string, image: string): void {
+	activate({ kind: 'shell', clusterId: cluster.id, type: 'pods', namespace: target.namespace, name: target.name, container, debugImage: image, id: crypto.randomUUID() });
 }
 
 const keyOf = (action: ResourceAction): string => ('on' in action ? `${action.kind}${action.on ? 'On' : 'Off'}` : action.kind);
@@ -144,7 +155,7 @@ export function actionItems(cluster: Cluster, target: ObjectRef, state: { cordon
 	const writable = !cluster.readOnly;
 	const streams: ContextMenuItem[] = [
 		...(hasPods(type) ? [item('logs', AlignLeft)] : []),
-		...(type === 'pods' && writable ? [item('shell', SquareTerminal)] : []),
+		...(type === 'pods' && writable ? [item('shell', SquareTerminal), item('debug', Bug)] : []),
 		...(type === 'pods' || type === 'persistentvolumeclaims' ? [item('files', FolderOpen)] : []),
 		...(hasPods(type) && type !== 'jobs.batch' && writable ? [item('forward', Plug)] : []),
 	];
@@ -152,6 +163,7 @@ export function actionItems(cluster: Cluster, target: ObjectRef, state: { cordon
 		? [
 				...(includes(SCALABLE, type) ? [item('scale', Scaling)] : []),
 				...(includes(RESTARTABLE, type) ? [item('restart', RotateCw)] : []),
+				...(SYNCED.includes(type) ? [item('sync', RefreshCw)] : []),
 				...(type === 'cronjobs.batch' ? [item('trigger', Play), state.suspended ? item('suspendOff', Play) : item('suspendOn', Pause)] : []),
 				...(isKeda(type) ? [state.paused ? item('pauseOff', Play) : item('pauseOn', Pause)] : []),
 				...(type === 'nodes' ? [state.cordoned ? item('cordonOff', ShieldCheck) : item('cordonOn', ShieldBan), item('drain', LogOut)] : []),
@@ -186,6 +198,8 @@ export async function runItem(cluster: Cluster, target: ObjectRef, id: string | 
 			return openLogs(cluster, target);
 		case 'shell':
 			return openShell(cluster, target);
+		case 'debug':
+			return void (debugDialog.value = { cluster, target });
 		case 'files':
 			return openFiles(cluster, target);
 		case 'forward':
@@ -200,6 +214,7 @@ export async function runItem(cluster: Cluster, target: ObjectRef, id: string | 
 			return void copyToClipboard(target.name);
 		case 'restart':
 		case 'trigger':
+		case 'sync':
 		case 'delete':
 			return void (await runAction(cluster, target, { kind: id }));
 		case 'cordonOn':
@@ -216,7 +231,7 @@ export async function runItem(cluster: Cluster, target: ObjectRef, id: string | 
 
 // ---- several at once ----
 
-export type BulkAction = 'logs' | 'exportYaml' | 'restart' | 'scale' | 'drain' | 'trigger' | 'copyNames' | 'suspendOn' | 'suspendOff' | 'pauseOn' | 'pauseOff' | 'cordonOn' | 'cordonOff' | 'delete';
+export type BulkAction = 'logs' | 'exportYaml' | 'restart' | 'sync' | 'scale' | 'drain' | 'trigger' | 'copyNames' | 'suspendOn' | 'suspendOff' | 'pauseOn' | 'pauseOff' | 'cordonOn' | 'cordonOff' | 'delete';
 /** Those that change nothing, so read-only clusters have them too. */
 export const HARMLESS: readonly BulkAction[] = ['logs', 'copyNames', 'exportYaml'];
 /** What can be done with many objects of a type in one go. */
@@ -225,6 +240,7 @@ export function bulkActions(type: string, deletable: boolean): { id: BulkAction;
 		...(hasPods(type) ? [{ id: 'logs' as const, icon: AlignLeft }] : []),
 		...(includes(SCALABLE, type) ? [{ id: 'scale' as const, icon: Scaling }] : []),
 		...(includes(RESTARTABLE, type) ? [{ id: 'restart' as const, icon: RotateCw }] : []),
+		...(SYNCED.includes(type) ? [{ id: 'sync' as const, icon: RefreshCw }] : []),
 		...(type === 'cronjobs.batch'
 			? [
 					{ id: 'trigger' as const, icon: Play },

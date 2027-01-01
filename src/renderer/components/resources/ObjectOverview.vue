@@ -6,8 +6,12 @@
 	import { includes, POD_OWNERS, selectorOf, type KubeObject, type ObjectRef, type ResourceTable, type TableRow } from '../../../shared/k8s';
 	import { SCALED, shareOf, targetsOf } from '../../../shared/autoscaling';
 	import { SCALED_JOB } from '../../../shared/keda';
-	import { managerOf } from '../../../shared/managers';
+	import { SYNCED, type GitopsOwner } from '../../../shared/gitops';
+	import { managerOf, type Manager } from '../../../shared/managers';
 	import AutoscalingInfo from './AutoscalingInfo.vue';
+	import PolicyInfo from '../network/PolicyInfo.vue';
+	import { POLICIES } from '../../../shared/netpol';
+	import GitopsInfo from './GitopsInfo.vue';
 	import ConditionList from './ConditionList.vue';
 	import DiagnosisBox from './DiagnosisBox.vue';
 	import NamespaceContents from './NamespaceContents.vue';
@@ -20,22 +24,28 @@
 	import { forwardDialog, openFiles, openLogs, openObject, openShell } from '../../composables/useResourceActions';
 	import { now } from '../../composables/useNow';
 	import { formatAge, formatDateTime } from '../../format';
-	import { rowTone, TONE_DOT, TONE_TEXT } from '../../resourceInfo';
+	import { rowTone, SYNC_TONE, TONE_DOT, TONE_TEXT } from '../../resourceInfo';
 	import { isOver, targetName, targetText } from '../../scaleTargets';
 	import { LEVEL_BAR, LEVEL_TEXT } from '../../usageLevels';
 
-	const props = defineProps<{ cluster: Cluster; target: ObjectRef; object: KubeObject; visible: boolean }>();
+	const props = defineProps<{ cluster: Cluster; target: ObjectRef; object: KubeObject; /** What looks after it, or after its workload. */ manager?: Manager | null; visible: boolean }>();
 	const { t } = useI18n();
 	const { sessions, statusOf } = useClusters();
 	const types = computed(() => sessions.get(props.cluster.id)?.types ?? []);
 	const writable = computed(() => !props.cluster.readOnly);
 
 	const facts = computed(() => factsOf(props.object, types.value));
-	const manager = computed(() => managerOf(props.object.metadata));
+	const manager = computed(() => props.manager ?? managerOf(props.object.metadata));
+	/** The application or object of a GitOps tool it comes from. */
+	const owner = shallowRef<GitopsOwner | null>(null);
+	usePolling(
+		async () => void (owner.value = await window.api.k8s.gitopsOwner(props.cluster.id, { ...props.target }).catch(() => owner.value)),
+		() => props.visible && (manager.value?.tool === 'argo' || manager.value?.tool === 'flux') && statusOf(props.cluster.id) === 'connected',
+		20_000,
+	);
 	const helmRelease = computed<ObjectRef | null>(() => {
-		const notes = props.object.metadata.annotations ?? {};
-		const name = notes['meta.helm.sh/release-name'] as string | undefined;
-		return manager.value?.tool === 'helm' && name ? { type: HELM_RELEASES, namespace: notes['meta.helm.sh/release-namespace'] ?? props.target.namespace, name } : null;
+		const release = manager.value?.release;
+		return release ? { type: HELM_RELEASES, namespace: release.namespace ?? props.target.namespace, name: release.name } : null;
 	});
 	const containers = computed(() => containersOf(props.object));
 	const ports = computed(() => (props.object.kind === 'Service' ? portsOf(props.object) : []));
@@ -117,13 +127,25 @@
 				<dt>{{ t('object.managedBy') }}</dt>
 				<dd>
 					<span class="flex min-w-0 items-center gap-1.5"
-						><BrandMark v-if="manager.tool" :slug="manager.tool" class="size-3.5!" /><button
-							v-if="helmRelease"
-							type="button"
-							class="truncate underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-600"
-							@click="openObject(cluster, helmRelease)"
-							>{{ manager.label }} · {{ helmRelease.name }}</button
-						><span v-else class="truncate">{{ [manager.label, manager.source].filter(Boolean).join(' · ') }}</span></span
+						><template v-if="helmRelease"
+							><BrandMark slug="helm" class="size-3.5!" /><span class="shrink-0">Helm ·</span
+							><button type="button" class="truncate underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-600" @click="openObject(cluster, helmRelease)">{{ helmRelease.name }}</button
+							><template v-if="manager.tool !== 'helm'"
+								><span class="shrink-0 px-0.5 text-zinc-500">{{ t('tools.via') }}</span
+								><BrandMark v-if="manager.tool" :slug="manager.tool" class="size-3.5!" /><span class="truncate">{{ manager.label }}</span></template
+							></template
+						><template v-else-if="owner"
+							><BrandMark v-if="manager.tool" :slug="manager.tool" class="size-3.5!" /><button
+								type="button"
+								class="truncate underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-600"
+								@click="openObject(cluster, owner.ref)"
+								>{{ manager.label }} · {{ owner.ref.name }}</button
+							><span class="ml-1 shrink-0" :class="owner.part === 'differs' || owner.part === 'extra' ? 'text-amber-700' : owner.part === 'same' || owner.sync === 'synced' ? 'text-zinc-500' : TONE_TEXT[SYNC_TONE[owner.sync]]">{{
+								owner.part ? t(`gitops.part.${owner.part}`) : t(`gitops.state.${owner.sync}`)
+							}}</span></template
+						><template v-else
+							><BrandMark v-if="manager.tool" :slug="manager.tool" class="size-3.5!" /><span class="truncate">{{ [manager.label, manager.source].filter(Boolean).join(' · ') }}</span></template
+						></span
 					>
 				</dd>
 			</template>
@@ -132,6 +154,10 @@
 				<dd>{{ formatDateTime(object.metadata.creationTimestamp) }}</dd>
 			</template>
 		</dl>
+
+		<PolicyInfo v-if="target.type === POLICIES" :cluster="cluster" :target="target" :object="object" :visible="visible" />
+
+		<GitopsInfo v-if="SYNCED.includes(target.type)" :cluster="cluster" :target="target" :object="object" />
 
 		<NamespaceContents v-if="target.type === 'namespaces'" :cluster="cluster" :namespace="target.name" :visible="visible" />
 

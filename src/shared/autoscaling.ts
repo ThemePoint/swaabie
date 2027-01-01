@@ -83,6 +83,8 @@ export interface Advice {
 	resource: ScaledResource;
 	/** What the newest pod asks for; null: nothing. */
 	request: number | null;
+	/** What the workload itself says; null: it does not have this container. */
+	set: { request: number | null; limit: number | null } | null;
 	target: number;
 	/** Within these it leaves a pod alone. */
 	lower: number | null;

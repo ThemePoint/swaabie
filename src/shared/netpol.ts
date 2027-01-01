@@ -12,6 +12,7 @@ export const NETPOL = {
 	TARGETS: 'netpol:targets',
 	CHECK: 'netpol:check',
 	MARKS: 'netpol:marks',
+	POLICY: 'netpol:policy',
 } as const;
 
 export const POLICIES = 'networkpolicies.networking.k8s.io';
@@ -246,10 +247,9 @@ export interface Known {
 	owner: ObjectRef;
 }
 const MAX_FOUND = 30;
-export function describe(policies: KubeObject[], pods: PodEnd[], direction: FlowDirection, everyone: Known[]): DirectionView {
-	const own = policies.filter(p => pods.some(pod => applies(p, pod, direction)));
-	const restricted = pods.filter(pod => own.some(p => applies(p, pod, direction))).length;
-	const view = (policy: KubeObject, peer: Peer): PeerView => {
+/** The rules of one policy, with whom each of them means right now. */
+export function rulesIn(policy: KubeObject, direction: FlowDirection, everyone: Known[]): RuleView[] {
+	const view = (peer: Peer): PeerView => {
 		const found = new Map<string, ObjectRef>();
 		if (!peer.ipBlock) for (const k of everyone) if (matchesPeer(peer, k.end, policy.metadata.namespace as string) === 'yes') found.set(`${k.owner.type}/${k.owner.namespace}/${k.owner.name}`, k.owner);
 		return {
@@ -262,15 +262,18 @@ export function describe(policies: KubeObject[], pods: PodEnd[], direction: Flow
 			total: found.size,
 		};
 	};
+	return rulesOf(policy, direction).map((rule): RuleView => {
+		const peers = peersOf(rule, direction);
+		return { policy: refOfPolicy(policy), peers: peers.length ? peers.map(view) : null, ports: rule.ports?.length ? rule.ports.map(portText) : null };
+	});
+}
+export function describe(policies: KubeObject[], pods: PodEnd[], direction: FlowDirection, everyone: Known[]): DirectionView {
+	const own = policies.filter(p => pods.some(pod => applies(p, pod, direction)));
+	const restricted = pods.filter(pod => own.some(p => applies(p, pod, direction))).length;
 	return {
 		restricted: !restricted ? 'none' : restricted < pods.length ? 'some' : 'all',
 		policies: own.map(refOfPolicy),
-		rules: own.flatMap(policy =>
-			rulesOf(policy, direction).map((rule): RuleView => {
-				const peers = peersOf(rule, direction);
-				return { policy: refOfPolicy(policy), peers: peers.length ? peers.map(p => view(policy, p)) : null, ports: rule.ports?.length ? rule.ports.map(portText) : null };
-			}),
-		),
+		rules: own.flatMap(policy => rulesIn(policy, direction, everyone)),
 	};
 }
 
@@ -299,3 +302,27 @@ export interface NetworkMarks {
 	/** Services whose port no one may reach. */
 	blocked: { from: string; to: string; port: number; policies: string[] }[];
 }
+/** What one policy does, and whether it does it. */
+export interface PolicyReport {
+	/** How it chooses; empty: every pod of its namespace. */
+	selector: string;
+	/** Running pods it applies to, and what they belong to. Workloads without a pod right now count as well. */
+	pods: number;
+	targets: ObjectRef[];
+	total: number;
+	/** Null: it says nothing about this direction. */
+	ingress: RuleView[] | null;
+	egress: RuleView[] | null;
+	/** Others for the same pods: what one of them allows is allowed. */
+	also: ObjectRef[];
+	/** Cannot look up names. */
+	dnsBlocked: ObjectRef[];
+	/** Names of ports none of its pods has. */
+	missingPorts: string[];
+	hostNetwork: boolean;
+	partial: boolean;
+	unsure: boolean;
+}
+/** Names of ports incoming rules use and no container has: such a rule lets nothing through. */
+export const missingPorts = (policy: KubeObject, pods: PodEnd[]): string[] =>
+	!pods.length ? [] : [...new Set(rulesOf(policy, 'ingress').flatMap(r => (r.ports ?? []).flatMap(p => (typeof p.port === 'string' ? [p.port] : []))))].filter(name => !pods.some(pod => pod.ports.some(x => x.name === name)));

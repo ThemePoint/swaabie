@@ -18,6 +18,7 @@
 	import { useSidePanel } from '../../composables/useSidePanel';
 	import { useView } from '../../composables/useView';
 	import { inScope, viewDialog } from '../../composables/useViews';
+	import { matchesFacets } from '../../tableFilter';
 	import { cleanError } from '../../errors';
 	import { formatAge, formatCount } from '../../format';
 	import { iconOf, rowTone, statusTone, TONE_DOT, TONE_TEXT } from '../../resourceInfo';
@@ -78,6 +79,7 @@
 			return (table?.rows ?? []).flatMap((row): Line[] => {
 				const tone = rowTone(props.view.type, row, table!.columns);
 				if (props.view.problems && tone !== 'bad' && tone !== 'warn') return [];
+				if (props.view.facets && !matchesFacets(props.view.type, row, table!.columns, props.view.facets)) return [];
 				if (words.length) {
 					const text = [cluster.name, row.name, row.namespace, row.manager?.label, ...row.cells].join(' ').toLowerCase();
 					if (!words.every(w => text.includes(w))) return [];

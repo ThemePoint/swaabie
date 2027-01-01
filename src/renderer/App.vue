@@ -11,6 +11,7 @@
 	import ApplyDialog from './components/resources/ApplyDialog.vue';
 	import DrainDialog from './components/resources/DrainDialog.vue';
 	import ScaleDialog from './components/resources/ScaleDialog.vue';
+	import DebugDialog from './components/streams/DebugDialog.vue';
 	import ForwardDialog from './components/streams/ForwardDialog.vue';
 	import LogsPage from './components/streams/LogsPage.vue';
 	import ShellPage from './components/streams/ShellPage.vue';
@@ -38,7 +39,7 @@
 	import { useView } from './composables/useView';
 	import { useSession } from './composables/useSession';
 	import { frameColor } from './composables/useEnvironments';
-	import { drainDialog, forwardDialog, scaleDialog } from './composables/useResourceActions';
+	import { debugDialog, drainDialog, forwardDialog, scaleDialog } from './composables/useResourceActions';
 	import { ENVIRONMENT_FRAME } from './categoryColors';
 
 	const { t } = useI18n();
@@ -83,6 +84,7 @@
 		scaleDialog.value = null;
 		drainDialog.value = null;
 		forwardDialog.value = null;
+		debugDialog.value = null;
 		palette.close();
 		if (next !== 'unlocked') return;
 		void load()
@@ -164,7 +166,7 @@
 								<ResourcePage v-if="tab.kind === 'resource'" :tab-key="tab.key" :cluster="clusterById(tab.clusterId)!" :type="tab.type" :visible="shown(tab)" />
 								<ObjectPanel v-else-if="tab.kind === 'object'" :cluster="clusterById(tab.clusterId)!" :target="targetOf(tab)" :visible="shown(tab)" :tab-key="tab.key" tab @close="closeTabs([tab.key])" />
 								<LogsPage v-else-if="tab.kind === 'logs'" :cluster="clusterById(tab.clusterId)!" :target="targetOf(tab)" :more="tab.more" :container="tab.container" :visible="shown(tab)" />
-								<ShellPage v-else :cluster="clusterById(tab.clusterId)!" :target="targetOf(tab)" :container="tab.container" :visible="shown(tab)" />
+								<ShellPage v-else :cluster="clusterById(tab.clusterId)!" :target="targetOf(tab)" :container="tab.container" :debug-image="tab.debugImage" :visible="shown(tab)" />
 							</div>
 						</Teleport>
 					</div>
@@ -177,6 +179,7 @@
 			<DrainDialog v-if="drainDialog" v-bind="drainDialog" @close="drainDialog = null" />
 			<ViewDialog v-if="viewDialog" v-bind="viewDialog" @close="viewDialog = null" />
 			<ScaleDialog v-if="scaleDialog" v-bind="scaleDialog" @close="scaleDialog = null" />
+			<DebugDialog v-if="debugDialog" v-bind="debugDialog" @close="debugDialog = null" />
 			<ForwardDialog v-if="forwardDialog" v-bind="forwardDialog" @close="forwardDialog = null" />
 			<Transition name="palette">
 				<CommandPalette v-if="palette.open.value" />

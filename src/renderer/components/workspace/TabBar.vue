@@ -1,7 +1,7 @@
 <script setup lang="ts">
 	import { computed, nextTick, ref, watch, type Component } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { AlignLeft, ArrowLeftRight, Columns2, PanelRight, SquareTerminal, X } from 'lucide-vue-next';
+	import { Bug, AlignLeft, ArrowLeftRight, Columns2, PanelRight, SquareTerminal, X } from 'lucide-vue-next';
 	import CategoryDot from '../ui/CategoryDot.vue';
 	import { useClusters } from '../../composables/useClusters';
 	import { useContextMenu } from '../../composables/useContextMenu';
@@ -19,7 +19,7 @@
 	const mixed = computed(() => new Set(tabs.value.map(x => x.clusterId)).size > 1);
 	const clusterName = (tab: Tab): string => clusterById(tab.clusterId)?.name ?? '';
 	const clusterColor = (tab: Tab) => categoryById(clusterById(tab.clusterId)?.categoryId ?? null)?.color;
-	const tabIcon = (tab: Tab): Component => (tab.kind === 'logs' ? AlignLeft : tab.kind === 'shell' ? SquareTerminal : iconOf(tab.type));
+	const tabIcon = (tab: Tab): Component => (tab.kind === 'logs' ? AlignLeft : tab.debugImage ? Bug : tab.kind === 'shell' ? SquareTerminal : iconOf(tab.type));
 	function label(tab: Tab): string {
 		if (tab.kind !== 'resource') return `${tab.name ?? ''}${tab.more?.length ? ` +${tab.more.length}` : ''}`;
 		const type = tab.type === HELM_TYPE.key ? HELM_TYPE : sessions.get(tab.clusterId)?.types.find(x => x.key === tab.type);

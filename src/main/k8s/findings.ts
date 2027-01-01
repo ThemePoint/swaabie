@@ -6,6 +6,9 @@ import { collisionsOf, controls, modeOf, scaledBy, VPA } from '../../shared/auto
 import { nodeInfo } from '../../shared/providers';
 import { googleCluster, googlePeaks } from '../clusters/googleUsage';
 import { getVaultData } from '../storage/vaultStore';
+import { applies, selectorText } from '../../shared/netpol';
+import { endOf, isCutFromDns, isDns } from './netpol';
+import { readMeta } from './read';
 import { attentionOf, condition, readAll } from './overview';
 import { pathOf } from './resources';
 import { clusterOf, sessionOf, type KubeSession } from './sessions';
@@ -352,6 +355,42 @@ function network(out: Collector, s: Snapshot, workloads: Workload[]): void {
 	for (const name of new Set(workloads.map(w => w.ref.namespace!))) if (!covered.has(name)) out.add('noNetworkPolicy', 'low', { type: 'namespaces', name }, '', { system: isSystemNamespace(name) });
 }
 
+/** Policies that choose nothing, and workloads that cannot look up names because of them. */
+async function policies(out: Collector, session: KubeSession, s: Snapshot, workloads: Workload[]): Promise<void> {
+	if (!s.policies?.length || !s.pods || !s.deployments || !s.statefulsets || !s.daemonsets || !s.cronjobs || !s.jobs) return;
+	for (const policy of s.policies) {
+		const chosen = (namespace: string | undefined, labels: Record<string, string> | undefined): boolean => namespace === policy.metadata.namespace && selects(policy.spec?.podSelector ?? {}, labels);
+		// One for the whole namespace waits for whatever comes.
+		if (!selectorText(policy.spec?.podSelector) || workloads.some(w => chosen(w.ref.namespace, w.labels)) || s.pods.some(p => chosen(p.metadata.namespace, p.metadata.labels))) continue;
+		out.add('policyNoPods', 'low', refOf(TYPES.policies, policy), selectorText(policy.spec?.podSelector));
+	}
+	// Those of Cilium may allow it, and are not read here.
+	if (!s.ciliumPolicies || s.ciliumPolicies.length || !s.ciliumClusterPolicies || s.ciliumClusterPolicies.length) return;
+	const spaces = await readMeta(session, 'namespaces').catch(() => null);
+	if (!spaces) return;
+	const place = { labels: new Map(spaces.map(n => [n.metadata.name, (n.metadata.labels ?? {}) as Record<string, string>])) };
+	const dns = s.pods
+		.filter(p => p.metadata.namespace === 'kube-system' && p.status?.phase === 'Running')
+		.map(p => endOf(place, p))
+		.filter(isDns);
+	const policiesIn = Map.groupBy(s.policies, p => p.metadata.namespace as string);
+	for (const w of workloads) {
+		const own = policiesIn.get(w.ref.namespace ?? '');
+		if (!own) continue;
+		const end = endOf(place, w.object);
+		if (isCutFromDns(own, w.object, end, dns))
+			out.add(
+				'dnsBlocked',
+				'medium',
+				w.ref,
+				own
+					.filter(p => applies(p, end, 'egress'))
+					.map(p => p.metadata.name)
+					.join(', '),
+			);
+	}
+}
+
 // ---- resilience ----
 
 function resilience(out: Collector, s: Snapshot, workloads: Workload[], important: boolean): void {
@@ -442,7 +481,7 @@ export async function findings(id: string): Promise<FindingsReport> {
 	network(out, snapshot, workloads);
 	resilience(out, snapshot, workloads, important);
 	waste(out, snapshot, workloads);
-	await Promise.all([certificates(out, session, snapshot, failures), volumes(out, session, snapshot, failures)]);
+	await Promise.all([policies(out, session, snapshot, workloads), certificates(out, session, snapshot, failures), volumes(out, session, snapshot, failures)]);
 	return { findings: out.findings, failures };
 }
 

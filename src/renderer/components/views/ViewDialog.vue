@@ -1,9 +1,10 @@
 <script setup lang="ts">
-	import { computed, ref } from 'vue';
+	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { VIEW_NAME_MAX, type SavedView, type ViewScope } from '../../../shared/care';
+	import { VIEW_NAME_MAX, type Facets, type SavedView, type ViewScope } from '../../../shared/care';
 	import { HELM_RELEASES } from '../../../shared/insights';
 	import { NODE_POOLS } from '../../../shared/k8s';
+	import FilterChips from '../resources/FilterChips.vue';
 	import ClusterBadge from '../ui/ClusterBadge.vue';
 	import UiCheckbox from '../ui/UiCheckbox.vue';
 	import UiDialog from '../ui/UiDialog.vue';
@@ -25,6 +26,7 @@
 	const namespace = ref<string>(props.view.namespace ?? '');
 	const filter = ref<string>(props.view.filter);
 	const problems = ref<boolean>(props.view.problems);
+	const facets = ref<Facets>({ ...props.view.facets });
 
 	// ---- kinds: of every cluster connected so far, and the usual ones without any ----
 	const USUAL = { 'deployments.apps': 'Deployments', pods: 'Pods', 'statefulsets.apps': 'StatefulSets', 'cronjobs.batch': 'CronJobs', services: 'Services', 'ingresses.networking.k8s.io': 'Ingresses', nodes: 'Nodes' };
@@ -37,6 +39,9 @@
 		if (!found.has(type.value)) found.set(type.value, type.value);
 		return [...found].map(([value, label]) => ({ value, label, detail: value.includes('.') ? value.slice(value.indexOf('.') + 1) : undefined })).sort((a, b) => a.label.localeCompare(b.label));
 	});
+
+	// The values of one kind mean nothing to another.
+	watch(type, () => (facets.value = {}));
 
 	// ---- which clusters ----
 	const { scope: given } = props.view;
@@ -68,7 +73,16 @@
 		if (!valid.value || busy.value) return;
 		busy.value = true;
 		const id = props.view.id ?? crypto.randomUUID();
-		const ok = await saveView({ id, name: name.value.trim(), type: type.value, scope: scopeValue.value, ...(namespace.value ? { namespace: namespace.value } : {}), filter: filter.value.trim(), problems: problems.value });
+		const ok = await saveView({
+			id,
+			name: name.value.trim(),
+			type: type.value,
+			scope: scopeValue.value,
+			...(namespace.value ? { namespace: namespace.value } : {}),
+			filter: filter.value.trim(),
+			...(Object.keys(facets.value).length ? { facets: facets.value } : {}),
+			problems: problems.value,
+		});
 		busy.value = false;
 		if (!ok) return;
 		currentViewId.value = id;
@@ -109,6 +123,7 @@
 				><span class="field-label">{{ t('views.filter') }}</span
 				><input v-model="filter" type="text" maxlength="200" class="field-input" :placeholder="t('views.filterPlaceholder')" spellcheck="false"
 			/></label>
+			<div v-if="Object.keys(facets).length" class="flex flex-wrap gap-1.5"><FilterChips v-model:facets="facets" /></div>
 			<div class="flex cursor-pointer items-center gap-2" @click="problems = !problems"><UiCheckbox v-model="problems" :label="t('views.problems')" />{{ t('views.problems') }}</div>
 		</form>
 		<template #footer>

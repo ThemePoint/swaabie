@@ -24,6 +24,7 @@ import {
 } from '../../shared/k8s';
 import { HPA, targetsOf, VPA } from '../../shared/autoscaling';
 import { PAUSED, PAUSED_REPLICAS, SCALED_JOB, SCALED_OBJECT } from '../../shared/keda';
+import { SYNCED } from '../../shared/gitops';
 import { managerOf, type Manager } from '../../shared/managers';
 import { nodeInfo } from '../../shared/providers';
 import { pooled } from '../clusters/cloudTools';
@@ -31,6 +32,8 @@ import { connectionLog } from '../logger';
 import { explain } from './http';
 import { readAll } from './overview';
 import { addVerticalColumns } from './autoscaling';
+import { sync } from './gitops';
+import { managersOf } from './owners';
 import { rollbackPatch } from './revisions';
 import { sessionOf, typeOf, writableSession, type KubeSession } from './sessions';
 import { volumeFills } from './stats';
@@ -99,6 +102,7 @@ export async function list(id: string, request: ListRequest): Promise<ResourceTa
 	let columns: TableColumn[] = [];
 	const rows: TableRow[] = [];
 	const labels: (Record<string, string> | undefined)[] = [];
+	const metadata: object[] = [];
 	let next: string | undefined;
 	do {
 		const page = await session.http.json<RawTable>(pathOf(type, request.namespace), {
@@ -110,6 +114,7 @@ export async function list(id: string, request: ListRequest): Promise<ResourceTa
 			if (page.columnDefinitions?.length) columns = page.columnDefinitions.map(c => ({ name: c.name, type: c.type, description: c.description, priority: c.priority }));
 			for (const row of page.rows ?? []) {
 				rows.push(toRow(row.object?.metadata ?? {}, row.cells));
+				metadata.push(row.object?.metadata ?? {});
 				labels.push(row.object?.metadata?.labels as unknown as Record<string, string> | undefined);
 			}
 		} else {
@@ -118,11 +123,17 @@ export async function list(id: string, request: ListRequest): Promise<ResourceTa
 				{ name: 'Name', type: 'string', priority: 0 },
 				{ name: 'Age', type: 'string', priority: 0 },
 			];
-			for (const item of page.items ?? []) rows.push(toRow(item.metadata, [item.metadata.name, '']));
+			for (const item of page.items ?? []) {
+				rows.push(toRow(item.metadata, [item.metadata.name, '']));
+				metadata.push(item.metadata);
+			}
 		}
 		next = page.metadata?.continue || undefined;
 	} while (next && rows.length < MAX_ROWS);
 	if (request.type === 'nodes') addNodeColumns(columns, rows, labels);
+	(await soon(managersOf(session, metadata, request.namespace)))?.forEach((manager, i) => {
+		if (manager) rows[i].manager = manager;
+	});
 	const used = await usage;
 	if (used) for (const row of rows) row.usage = used.get(`${row.namespace ?? ''}/${row.name}`);
 	const filled = await fills;
@@ -154,6 +165,8 @@ function addNodeColumns(columns: TableColumn[], rows: TableRow[], labels: (Recor
 	add('Zone', i => infos[i].zone);
 }
 
+/** Different for every copy, so nobody would look for them. */
+const OWN_LABELS = /^(pod-template-hash|controller-revision-hash|pod-template-generation|(batch\.kubernetes\.io\/)?(controller-uid|job-name)|statefulset\.kubernetes\.io\/pod-name|kubernetes\.io\/hostname)$/;
 const toRow = (meta: Record<string, unknown>, cells: Cell[], manager: Manager | null = managerOf(meta)): TableRow => ({
 	uid: String(meta.uid ?? `${meta.namespace ?? ''}/${meta.name}`),
 	name: String(meta.name ?? cells[0] ?? ''),
@@ -162,6 +175,7 @@ const toRow = (meta: Record<string, unknown>, cells: Cell[], manager: Manager | 
 	deleting: !!meta.deletionTimestamp,
 	cells,
 	...(manager ? { manager } : {}),
+	...(meta.labels ? { labels: Object.fromEntries(Object.entries(meta.labels as Record<string, string>).filter(([k]) => !OWN_LABELS.test(k))) } : {}),
 });
 
 /** YAML as people edit it: without the managed fields. Strings that YAML 1.1 would read as something else are quoted. */
@@ -208,7 +222,8 @@ export async function exportYaml(id: string, refs: ObjectRef[]): Promise<ExportR
 export async function get(id: string, ref: ObjectRef): Promise<ObjectResult> {
 	const session = sessionOf(id);
 	const object = await session.http.json<KubeObject>(pathOfRef(session, ref));
-	return { object, yaml: toYaml(object) };
+	const [manager] = (await soon(managersOf(session, [object.metadata], ref.namespace))) ?? [managerOf(object.metadata)];
+	return { object, yaml: toYaml(object), manager };
 }
 
 interface RawEvent {
@@ -383,6 +398,10 @@ export async function action(id: string, ref: ObjectRef, request: ResourceAction
 		case 'pause':
 			if (ref.type !== SCALED_OBJECT && ref.type !== SCALED_JOB) refuse();
 			await patch({ metadata: { annotations: request.on ? { [PAUSED]: 'true' } : { [PAUSED]: null, [PAUSED_REPLICAS]: null } } });
+			break;
+		case 'sync':
+			if (!SYNCED.includes(ref.type)) refuse();
+			await sync(session, ref);
 			break;
 		case 'trigger': {
 			if (ref.type !== 'cronjobs.batch') refuse();

@@ -1,3 +1,4 @@
+import { ARGO_APP, type GitopsState } from '../shared/gitops';
 import { SCALED_JOB, SCALED_OBJECT } from '../shared/keda';
 import type { Component } from 'vue';
 import {
@@ -179,5 +180,8 @@ export function rowTone(type: string, row: TableRow, columns: TableColumn[]): To
 	}
 	if ((type === SCALED_OBJECT || type === SCALED_JOB) && cell('Paused') === 'True') return 'warn';
 	if (type === 'events') return cell('Type') === 'Normal' ? 'idle' : 'warn';
+	if (type === ARGO_APP) return cell('Sync Status') === 'OutOfSync' && statusTone(cell('Health Status')) !== 'bad' ? 'warn' : statusTone(cell('Health Status'));
 	return statusTone(cell('Status') ?? cell('Ready') ?? cell('Phase') ?? cell('Health Status'));
 }
+
+export const SYNC_TONE: Record<GitopsState['sync'], Tone> = { synced: 'good', differs: 'warn', failed: 'bad', running: 'warn', suspended: 'idle', unknown: 'idle' };

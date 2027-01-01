@@ -21,6 +21,9 @@ export const K8S = {
 	CONTENTS: 'k8s:contents',
 	EMPTY_TYPES: 'k8s:empty-types',
 	AUTOSCALING: 'k8s:autoscaling',
+	RESIZE: 'k8s:resize',
+	TOOLS: 'k8s:tools',
+	GITOPS_OWNER: 'k8s:gitopsOwner',
 	USAGE_HISTORY: 'k8s:usage-history',
 	DIAGNOSE: 'k8s:diagnose',
 	GRAPH: 'k8s:graph',
@@ -107,6 +110,8 @@ export interface TableRow {
 	cells: Cell[];
 	/** The tool that looks after the object, such as Pulumi or Helm. */
 	manager?: Manager;
+	/** Without those Kubernetes sets for itself. */
+	labels?: Record<string, string>;
 	/** From the metrics server, for pods and nodes: cores and bytes. */
 	usage?: Usage;
 	/** How full a volume or its claim is, in bytes. */
@@ -275,6 +280,8 @@ export type KubeObject = { apiVersion?: string; kind?: string; metadata: Record<
 export interface ObjectResult {
 	object: KubeObject;
 	yaml: string;
+	/** What looks after it, or after the workload it belongs to. */
+	manager?: Manager | null;
 }
 
 export interface KubeEvent {
@@ -321,6 +328,7 @@ export type ResourceAction =
 	| { kind: 'cordon'; on: boolean }
 	| { kind: 'suspend'; on: boolean }
 	| { kind: 'pause'; on: boolean }
+	| { kind: 'sync' }
 	| { kind: 'trigger' };
 
 /** Remembers on a workload how many pods it had when it was scaled to 0. */
@@ -400,6 +408,8 @@ export interface ShellRequest {
 	namespace: string;
 	pod: string;
 	container?: string;
+	/** In a container made for it, next to the one named above. */
+	debugImage?: string;
 	cols: number;
 	rows: number;
 }

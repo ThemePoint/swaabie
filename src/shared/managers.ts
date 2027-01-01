@@ -8,6 +8,8 @@ export interface Manager {
 	label: string;
 	/** The Helm release, Argo CD application, Flux object or custom resource it belongs to. */
 	source?: string;
+	/** The Helm release behind it, also when Pulumi or Terraform installed that. */
+	release?: { namespace?: string; name: string };
 }
 
 const LABELS: Record<ManagerTool, string> = { argo: 'Argo CD', flux: 'Flux', pulumi: 'Pulumi', terraform: 'Terraform', helm: 'Helm' };
@@ -15,7 +17,7 @@ const manager = (tool: ManagerTool, source?: string): Manager => ({ tool, label:
 
 const operator = (label: string, source?: string): Manager => ({ label, ...(source ? { source } : {}) });
 /** Kinds of Kubernetes itself (`v1`, `apps/v1`, `discovery.k8s.io/v1`) are the normal course, not a tool. */
-const isCustom = (apiVersion: string): boolean => /^[^/]*\./.test(apiVersion) && !/^[^/]*\.k8s\.io\//.test(apiVersion);
+export const isCustom = (apiVersion: string): boolean => /^[^/]*\./.test(apiVersion) && !/^[^/]*\.k8s\.io\//.test(apiVersion);
 
 interface Metadata {
 	labels?: Record<string, string> | null;
@@ -96,7 +98,9 @@ export function managerOf(object: object): Manager | null {
 		.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? ''))
 		.map(f => toolOfWriter(f.manager!)!)[0];
 	const tool = writer ?? toolOfWriter(named);
-	if (tool) return manager(tool, release && `Helm ${release}`);
-	if (release || named.toLowerCase() === 'helm') return manager('helm', release);
+	const namespace = annotations['meta.helm.sh/release-namespace'];
+	const chart = release ? { release: { name: release, ...(namespace ? { namespace } : {}) } } : {};
+	if (tool) return { ...manager(tool, release && `Helm ${release}`), ...chart };
+	if (release || named.toLowerCase() === 'helm') return { ...manager('helm', release), ...chart };
 	return named ? { label: named } : null;
 }

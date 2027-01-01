@@ -1,10 +1,13 @@
+import type { ToolsReport } from '../shared/tools';
+import type { GitopsOwner } from '../shared/gitops';
+import type { NewResources } from '../shared/resize';
 import type { AutoscalingReport } from '../shared/autoscaling';
 import type { CertificateList, CleanupReport, DataChange, DataUsers, SavedView } from '../shared/care';
-import type { FindingsReport, Revision, UsageFindings } from '../shared/findings';
+import type { FindingsReport, Revision, RevisionChange, UsageFindings } from '../shared/findings';
 import type { AccessReport, Diagnosis, HelmRelease, HelmRevision, Permissions, ResourceGraph, SearchResult, UpgradeReport } from '../shared/insights';
 import type { CloudInfo } from '../shared/providers';
 import { FILES, type DownloadResult, type FileList, type FilePlace, type FileProgress, type FileText, type HelperResult, type PickedFiles, type UploadResult, type VolumeReport } from '../shared/files';
-import { NETPOL, type CheckEnd, type CheckResult, type NetworkMarks, type NetworkReport, type NetworkTarget, type Wanted } from '../shared/netpol';
+import { NETPOL, type CheckEnd, type CheckResult, type NetworkMarks, type NetworkReport, type NetworkTarget, type PolicyReport, type Wanted } from '../shared/netpol';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { FORWARDS, type ForwardProfile, type ForwardProfileInput, type ProfileStart } from '../shared/forwards';
 import {
@@ -186,6 +189,7 @@ const api = {
 	},
 	netpol: {
 		report: (id: string, ref: ObjectRef) => call<NetworkReport>(NETPOL.REPORT, id, ref),
+		policy: (id: string, ref: ObjectRef) => call<PolicyReport>(NETPOL.POLICY, id, ref),
 		targets: (id: string, namespace: string) => call<NetworkTarget[]>(NETPOL.TARGETS, id, namespace),
 		check: (id: string, from: CheckEnd, to: CheckEnd, wanted: Wanted) => call<CheckResult>(NETPOL.CHECK, id, from, to, wanted),
 		marks: (id: string, namespace: string) => call<NetworkMarks>(NETPOL.MARKS, id, namespace),
@@ -213,6 +217,10 @@ const api = {
 		usageHistory: (id: string, ref: ObjectRef, range: UsageRange) => call<UsageHistory | null>(K8S.USAGE_HISTORY, id, ref, range),
 		/** Why something does not run; null when nothing is wrong. */
 		autoscaling: (id: string, ref: ObjectRef) => call<AutoscalingReport>(K8S.AUTOSCALING, id, ref),
+		/** Changes the requests of a workload; `dry` only says what would change. */
+		setResources: (id: string, ref: ObjectRef, wanted: NewResources[], dry: boolean) => call<RevisionChange[]>(K8S.RESIZE, id, ref, wanted, dry),
+		tools: (id: string) => call<ToolsReport>(K8S.TOOLS, id),
+		gitopsOwner: (id: string, ref: ObjectRef) => call<GitopsOwner | null>(K8S.GITOPS_OWNER, id, ref),
 		diagnose: (id: string, ref: ObjectRef) => call<Diagnosis | null>(K8S.DIAGNOSE, id, ref),
 		graph: (id: string, scope: { ref?: ObjectRef; namespace?: string }) => call<ResourceGraph>(K8S.GRAPH, id, scope),
 		search: (id: string, query: string, namespace: string) => call<SearchResult>(K8S.SEARCH, id, query, namespace),

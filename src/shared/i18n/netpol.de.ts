@@ -15,6 +15,7 @@ export const netpolDe = {
 		anyAddress: 'Alle IP-Adressen',
 		thisNamespace: 'Dieser Namespace',
 		in: 'in {name}',
+		inEvery: 'in allen Namespaces',
 		matches: 'Trifft zu auf',
 		policy: 'Policy',
 		selector: 'Auswahl',

@@ -214,6 +214,8 @@ export interface OpenTab {
 	container?: string;
 	/** Logs of several objects of this type: those besides the named one. */
 	more?: { namespace?: string; name: string }[];
+	/** Shells: in a container made from this image, next to the named one. */
+	debugImage?: string;
 	/** Tells shells to the same container apart. */
 	id?: string;
 }

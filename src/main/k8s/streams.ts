@@ -6,6 +6,8 @@ import { StringDecoder } from 'node:string_decoder';
 import { K8S, type ForwardRequest, type KubeObject, type LogChunk, type LogLine, type LogOpened, type LogRequest, type ObjectRef, type PortForwardInfo, type ShellEvent, type ShellRequest } from '../../shared/k8s';
 import { connectionLog } from '../logger';
 import { pooled } from '../clusters/cloudTools';
+import { DEBUG_HOURS } from '../../shared/debug';
+import { END_DEBUG, startDebug } from './debug';
 import { explain } from './http';
 import { pathOfRef, podsOf } from './resources';
 import { isCurrent, sessionOf, writableSession, type KubeSession } from './sessions';
@@ -151,19 +153,26 @@ export async function openShell(clusterId: string, request: ShellRequest, send: 
 		}),
 		{ rows: request.rows, columns: request.cols },
 	);
+	const container = request.debugImage ? await startDebug(session, request.namespace, request.pod, request.container ?? '', request.debugImage) : (request.container ?? '');
+	const run = (command: string[], tty: boolean, ended: (status: V1Status) => void): ReturnType<Exec['exec']> =>
+		new Exec(session.config).exec(encodeURIComponent(request.namespace), encodeURIComponent(request.pod), container, command, tty ? output : new PassThrough().resume(), tty ? output : null, tty ? input : null, tty, ended);
+	/** Lets the container end that was made for this shell. */
+	const endDebug = (): void => {
+		if (request.debugImage) void run(END_DEBUG, false, () => undefined).catch(() => connectionLog(clusterId).warn(`The debug container ${container} ends by itself within ${DEBUG_HOURS} hours`));
+	};
 	const input = new PassThrough();
 	let exit: string | null = null;
-	const socket = await new Exec(session.config)
-		.exec(encodeURIComponent(request.namespace), encodeURIComponent(request.pod), request.container ?? '', SHELL, output, output, input, true, (status: V1Status) => {
-			exit = status.status === 'Success' ? '' : (status.message ?? 'The shell ended with an error');
-		})
-		.catch((err: { message?: string; error?: unknown }) => {
-			throw err.error ?? new Error(err.message || 'The shell could not be opened');
-		});
+	const socket = await run(SHELL, true, status => {
+		exit = status.status === 'Success' ? '' : (status.message ?? 'The shell ended with an error');
+	}).catch((err: { message?: string; error?: unknown }) => {
+		endDebug();
+		throw err.error ?? new Error(err.message || 'The shell could not be opened');
+	});
 	const close = (): void => {
-		shells.delete(id);
+		const shell = shells.delete(id);
 		session.closers.delete(close);
 		socket.close();
+		if (shell) endDebug();
 	};
 	socket.onclose = () => {
 		emit({ exit: exit ?? 'The connection was closed' });

@@ -5,6 +5,7 @@
 	import type { Cluster } from '../../../shared/ipc';
 	import type { Capacity, KubeEvent, Overview } from '../../../shared/k8s';
 	import type { CloudInfo } from '../../../shared/providers';
+	import ToolsInfo from './ToolsInfo.vue';
 	import NotConnected from '../workspace/NotConnected.vue';
 	import { useClusters } from '../../composables/useClusters';
 	import { openObject, openResource } from '../../composables/useResourceActions';
@@ -242,6 +243,7 @@
 							</div>
 						</dl>
 					</section>
+					<ToolsInfo v-if="connected" :key="cluster.id" :cluster="cluster" />
 					<section v-if="cloud && connected">
 						<h2 class="heading">
 							{{ t(`cloud.name.${cloud.provider}`) }}

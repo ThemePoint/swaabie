@@ -72,16 +72,18 @@ async function containersOf(session: KubeSession, namespace: string, object: Kub
 	return newest?.spec?.containers ?? template;
 }
 
-function adviceOf(vpa: KubeObject, containers: Any[]): Advice[] {
+function adviceOf(vpa: KubeObject, containers: Any[], template: Any[]): Advice[] {
 	return ((vpa.status?.recommendation?.containerRecommendations ?? []) as Any[])
 		.filter(r => !containers.length || containers.some(c => c.name === r.containerName))
 		.flatMap(r =>
 			RESOURCES.filter(x => r.target?.[x] !== undefined).map((resource): Advice => {
 				const amount = (value: unknown): number | null => (value === undefined ? null : parseQuantity(value));
+				const own = template.find(c => c.name === r.containerName);
 				return {
 					container: r.containerName,
 					resource,
 					request: amount(containers.find(c => c.name === r.containerName)?.resources?.requests?.[resource]),
+					set: own ? { request: amount(own.resources?.requests?.[resource]), limit: amount(own.resources?.limits?.[resource]) } : null,
 					target: parseQuantity(r.target[resource]),
 					lower: amount(r.lowerBound?.[resource]),
 					upper: amount(r.upperBound?.[resource]),
@@ -120,7 +122,7 @@ export async function autoscaling(id: string, ref: ObjectRef): Promise<Autoscali
 	return {
 		workload: scaled ? workload : null,
 		hpa: hpa ? { ref: refOf(HPA, hpa), targets: targetsOf(hpa) } : null,
-		vpa: vpa ? { ref: refOf(VPA, vpa), mode: modeOf(vpa), advice: adviceOf(vpa, containers) } : null,
+		vpa: vpa ? { ref: refOf(VPA, vpa), mode: modeOf(vpa), advice: adviceOf(vpa, containers, (scaled && podSpecOf(scaled)?.containers) ?? []) } : null,
 		keda: keda ? { ref: refOf(SCALED_OBJECT, keda), paused: isPaused(keda) } : null,
 		collisions:
 			hpa && vpa
