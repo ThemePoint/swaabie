@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+<title id="title">Swaabie app icon</title><desc id="desc">Faceted great black-backed gull with white plumage, dark mantle, yellow bill and pale pink feet.</desc>
+<g transform="translate(4 5) scale(.9)"><g id="swaabie-mark">
+  <!-- Pale pink webbed feet and legs -->
+  <path fill="#C77C76" d="M75 91 83 92 81 108 88 110 101 117 79 120 72 115Z"/>
+  <path fill="#E59C92" d="M56 92 64 94 63 108 70 111 84 119 61 122 53 116Z"/>
+  <path fill="#F2B1A5" d="M53 116 70 111 84 119 61 122Z"/>
+  <!-- White tail and full body -->
+  <path fill="#C7D0D9" d="M36 67 5 88 26 89 39 85 48 76Z"/>
+  <path fill="#E8EDF2" d="M22 70 43 50 68 45 77 25 89 15 104 16 114 25 116 37 109 45 108 57 115 69 114 83 102 96 81 104 57 102 37 93 23 82Z"/>
+  <path fill="#D9E1E7" d="M68 45 77 25 89 15 104 16 92 26 85 45 95 59 81 73 58 66Z"/>
+  <path fill="#E4EAF0" d="M92 26 104 16 114 25 116 37 109 45 108 57 115 69 114 83 102 96 81 104 89 82 95 59 85 45Z"/>
+  <path fill="#C5D0DA" d="M37 93 57 102 81 104 89 82 65 88 47 80Z"/>
+  <!-- Characteristic black mantle and folded wing -->
+  <path fill="#323D4B" d="M22 70 43 50 68 45 85 51 84 64 71 77 51 83 18 89 3 91Z"/>
+  <path fill="#566473" d="M22 70 43 50 68 45 85 51 66 62 43 64Z"/>
+  <path fill="#414E5D" d="M43 64 66 62 85 51 84 64 71 77 51 83 30 80Z"/>
+  <path fill="#26313E" d="M43 64 30 80 51 83 18 89 3 91 22 70Z"/>
+  <path fill="#F5F7F8" d="M12 84 20 85 18 89 3 91Z"/>
+  <!-- Yellow bill with red gonys spot -->
+  <path fill="#F3C255" d="M112 27 120 28 134 34 130 40 112 39 108 35Z"/>
+  <path fill="#DB9638" d="M108 35 134 34 130 40 112 39Z"/>
+  <path fill="#D94E43" d="M122 37 127 36 129 39 124 40Z"/>
+  <!-- Eye -->
+  <circle cx="103" cy="27.5" r="4.3" fill="#D5A855"/>
+  <circle cx="103" cy="27.5" r="3" fill="#26313E"/>
+  <circle cx="102" cy="26.5" r=".9" fill="#F8FAFC"/>
+</g></g>
+</svg>
